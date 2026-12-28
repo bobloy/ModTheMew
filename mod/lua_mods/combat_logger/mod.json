@@ -1,0 +1,10 @@
+{
+  "id": "combat_logger",
+  "title": "Combat & Determinism Logger",
+  "version": "0.1.0",
+  "author": "ModTheMew",
+  "description": "Self-contained example Lua mod logging turns, queued actions, abilities, combatant tiles/factions, and TLS+0x178 RNG hashes.",
+  "entry": "init.lua",
+  "dependencies": [],
+  "enabled": true
+}

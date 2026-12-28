@@ -1,0 +1,10 @@
+{
+  "id": "coop_campaign",
+  "title": "ModTheMew Open Co-op Campaign",
+  "version": "0.1.0",
+  "author": "ModTheMew",
+  "description": "Open-source, mod-compatible 2-4 player Co-op Campaign package built on ModTheMew campaign hooks and multiplayer sync (Shared-House and Separate-House runs, TCP + Steam P2P, host-authoritative board recovery, non-destructive mod.storage post-run reconciliation, and third-party COOP_MOD_SYNC channels).",
+  "entry": "init.lua",
+  "dependencies": [],
+  "enabled": true
+}

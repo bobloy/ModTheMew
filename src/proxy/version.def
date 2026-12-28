@@ -1,0 +1,19 @@
+LIBRARY version
+EXPORTS
+    GetFileVersionInfoA         = mtm_fwd_0
+    GetFileVersionInfoByHandle  = mtm_fwd_1
+    GetFileVersionInfoExA       = mtm_fwd_2
+    GetFileVersionInfoExW       = mtm_fwd_3
+    GetFileVersionInfoSizeA     = mtm_fwd_4
+    GetFileVersionInfoSizeExA   = mtm_fwd_5
+    GetFileVersionInfoSizeExW   = mtm_fwd_6
+    GetFileVersionInfoSizeW     = mtm_fwd_7
+    GetFileVersionInfoW         = mtm_fwd_8
+    VerFindFileA                = mtm_fwd_9
+    VerFindFileW                = mtm_fwd_10
+    VerInstallFileA             = mtm_fwd_11
+    VerInstallFileW             = mtm_fwd_12
+    VerLanguageNameA            = mtm_fwd_13
+    VerLanguageNameW            = mtm_fwd_14
+    VerQueryValueA              = mtm_fwd_15
+    VerQueryValueW              = mtm_fwd_16

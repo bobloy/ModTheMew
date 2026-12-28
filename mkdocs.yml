@@ -1,0 +1,117 @@
+site_name: ModTheMew Documentation
+site_description: Lua modding SDK, EventBus reference, custom classes, and multiplayer documentation for Mewgenics
+site_url: https://modthemew-docs.pages.dev/
+repo_url: https://github.com/bobloy/ModTheMew
+repo_name: bobloy/ModTheMew
+edit_uri: blob/main/docs/
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+
+exclude_docs: |
+  *_intel.md
+  community_research.md
+  console_commands.md
+  coop_guide.md
+  custom_classes_guide.md
+  ecosystem_dec2026.md
+  existing_framework_analysis.md
+  images/*
+  lua_types/*
+  multiplayer_host_ecosystem.md
+  prestige_gauntlet_design.md
+  re_*.md
+  requirements.txt
+  sdk_offsets.md
+  tournaments_and_raids.md
+  tyler_glaiel_comments.md
+
+theme:
+  name: material
+  language: en
+  font:
+    text: Inter
+    code: JetBrains Mono
+  icon:
+    logo: material/book-open-page-variant
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.expand
+    - navigation.top
+    - navigation.path
+    - navigation.footer
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+    - search.suggest
+    - search.highlight
+    - search.share
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search:
+      separator: '[\s\-\._\(\)\[\],:"\'']+'
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 4
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path:
+        - !relative $config_dir
+      check_paths: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: getting_started/installation.md
+      - Your First Lua Mod: getting_started/first_mod.md
+      - Copy-Paste Recipes: api/recipes.md
+  - Developer Guides:
+      - Mod Lifecycle & Storage: modding_api.md
+      - Events & Hooks: guides/event_bus.md
+      - Gameplay & Difficulty Reworks: guides/gameplay_reworks.md
+      - Custom Classes & GON Data: guides/custom_classes.md
+      - Multiplayer, Raids, Tournaments & Gauntlet: guides/multiplayer_dev.md
+      - Community Mod Compatibility: community_mod_compat.md
+  - API Reference:
+      - Overview: api/index.md
+      - EventBus Hooks: api/events.md
+      - Combat, VS, Sync & RNG: api/combat.md
+      - Custom Classes, GON & SWF: api/classes_and_gon.md
+      - House, Cattery & Campaign: api/house_and_campaign.md
+      - UI, Audio, VFX, Timers & Input: api/ui_audio_input.md
+      - Multiplayer & Matchmaker: api/multiplayer.md
+      - Core, Mods, Storage & Resolver: api/core_and_mods.md

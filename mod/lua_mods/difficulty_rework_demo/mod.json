@@ -1,0 +1,10 @@
+{
+  "id": "difficulty_rework_demo",
+  "title": "Sample Lua Mod: Difficulty / NG+ Rework",
+  "version": "0.1.0",
+  "author": "ModTheMew",
+  "description": "Opt-in pure-Lua Difficulty & Ascension Rework reference mod demonstrating zero-DLL enemy variant swapping, dynamic HP/shield/status scaling, bonus level-up rerolls, hotkeys, and toast notifications.",
+  "entry": "init.lua",
+  "dependencies": [],
+  "enabled": true
+}

@@ -1,0 +1,10 @@
+{
+  "id": "custom_class_chronomancer",
+  "title": "Sample Custom Lua Class: Chronomancer",
+  "version": "0.1.0",
+  "author": "ModTheMew",
+  "description": "Opt-in reference Lua custom class demonstrating mew.classes.register (GON + class-scoped combat hooks) while keeping vanilla matchmaking untouched until activated.",
+  "entry": "init.lua",
+  "dependencies": [],
+  "enabled": true
+}

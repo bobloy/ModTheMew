@@ -1,0 +1,10 @@
+{
+  "id": "tournament_arena",
+  "title": "Tournament Arena (Online Brackets, Spectator Relay & 1v1 Draft VS)",
+  "version": "0.2.0",
+  "author": "ModTheMew",
+  "description": "Packaged Lua ruleset for 4v4 AI/Spectator brackets (inspired by Purrgatory TV), Online Brackets & Read-Only Spectator Relay over mp.mewvoice.com, seasonal ruleset presets, and 1v1 Draft VS on top of vs_roster_api.",
+  "entry": "init.lua",
+  "dependencies": ["vs_roster_api"],
+  "enabled": true
+}

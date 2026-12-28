@@ -1,0 +1,74 @@
+# Game binaries and data
+game/Mewgenics.exe
+game/resources.gpak
+game/steam_api64.dll
+game/Mods/
+game/ghidra_projects/
+game/ghidra_output/
+game/re/
+game/*.pdb
+game/unpacked/
+game/*.csv
+game/*.scr
+game/*.dd64
+game/*.log
+game/debug_menu.png
+game/version.dll
+game/version_real.dll
+game/MinHook.x64.dll
+game/steam_appid.txt
+
+# Build artifacts
+src/bin/
+src/obj/
+src/minhook/
+src/proxy/*.obj
+src/proxy/*.lib
+src/proxy/*.exp
+src/proxy/*.dll
+
+# SDK (external, not ours)
+sdk/
+
+# IDE
+.vs/
+*.user
+
+# NuGet
+*.nupkg
+
+# External/local reference archives
+reference/
+
+# Boot shim & native sample build artifacts
+src/boot/*.obj
+src/boot/*.dll
+src/boot/*.exp
+src/boot/*.lib
+samples/**/*.obj
+samples/**/*.dll
+samples/**/*.exp
+samples/**/*.lib
+samples/**/*.pdb
+
+# Python bytecode & release packages
+__pycache__/
+*.pyc
+dist/
+
+# Local reverse-engineering tools & generated docs site
+tools/ghidra/ghidra_*/
+tools/x64dbg/
+site/
+
+# Local workspace, agent & deploy state
+.claude/
+.cloudflare/
+
+# Local private research notes (excluded from public clones)
+docs/*_intel.md
+docs/images/
+docs/community_research.md
+docs/tyler_glaiel_comments.md
+docs/existing_framework_analysis.md
+docs/ecosystem_dec2026.md

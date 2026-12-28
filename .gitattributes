@@ -1,0 +1,6 @@
+mod/lua_mods/*.lua text eol=lf
+mod/lua_mods/*/*.lua text eol=lf
+src/deploy.bat text eol=crlf
+src/boot/build.bat text eol=crlf
+samples/native_plugin_c/build.bat text eol=crlf
+samples/native_plugin_csharp/build.bat text eol=crlf

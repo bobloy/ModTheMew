@@ -1,0 +1,939 @@
+/* ==========================================================================
+   ModTheMew Documentation Theme (Sphinx / Read the Docs caliber on Material)
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Color Tokens — Light (default) & Dark (slate)
+   -------------------------------------------------------------------------- */
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1e3a5f;
+  --md-primary-fg-color--light: #2980b9;
+  --md-primary-fg-color--dark: #142842;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.78);
+
+  --md-accent-fg-color: #2980b9;
+  --md-accent-fg-color--transparent: rgba(41, 128, 185, 0.12);
+  --md-accent-bg-color: #ffffff;
+
+  --md-default-bg-color: #fcfcfc;
+  --md-default-fg-color: #1f2937;
+  --md-default-fg-color--light: #4b5563;
+  --md-default-fg-color--lighter: #6b7280;
+  --md-default-fg-color--lightest: #e5e7eb;
+
+  --md-typeset-a-color: #2471a3;
+  --md-code-bg-color: #f3f6fa;
+  --md-code-fg-color: #1e293b;
+
+  /* Sphinx / RTD API block tokens */
+  --api-accent: #2980b9;
+  --api-accent-soft: #6ab0de;
+  --api-struct-accent: #5b4b8a;
+  --api-struct-bg: #f1eef9;
+  --api-event-accent: #0f766e;
+  --api-event-bg: #e6f7f5;
+  --api-heading-bg: #e7f2fa;
+  --api-sig-bg: #f4f9fd;
+  --api-border: #cde0ee;
+  --api-body-border: #d5e4f0;
+  --api-text-muted: #52606d;
+  --api-param-bg: #eef5fb;
+  --api-table-header-bg: #eef4f9;
+
+  /* Signature syntax tokens */
+  --sig-ns-color: #5b6b7c;
+  --sig-name-color: #154360;
+  --sig-param-color: #1f2937;
+  --sig-type-color: #6b46c1;
+  --sig-ret-color: #0e7490;
+  --sig-punct-color: #526071;
+
+  /* Surface / Card tokens */
+  --api-card-bg: #ffffff;
+  --api-card-border: #dce4ec;
+  --api-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --api-card-shadow-hover: 0 6px 18px rgba(30, 58, 95, 0.12);
+  --api-sidebar-bg: #f5f7fa;
+  --api-sidebar-active-bg: #e7f2fa;
+
+  /* Badge palette (light) */
+  --badge-prefix-fg: #1d4ed8;
+  --badge-prefix-bg: #dbeafe;
+  --badge-prefix-bd: #bfdbfe;
+
+  --badge-postfix-fg: #0f766e;
+  --badge-postfix-bg: #ccfbf1;
+  --badge-postfix-bd: #99f6e4;
+
+  --badge-custom-fg: #6d28d9;
+  --badge-custom-bg: #ede9fe;
+  --badge-custom-bd: #ddd6fe;
+
+  --badge-cancel-fg: #b45309;
+  --badge-cancel-bg: #fef3c7;
+  --badge-cancel-bd: #fde68a;
+
+  --badge-mutable-fg: #0369a1;
+  --badge-mutable-bg: #e0f2fe;
+  --badge-mutable-bd: #bae6fd;
+
+  --badge-optional-fg: #475569;
+  --badge-optional-bg: #f1f5f9;
+  --badge-optional-bd: #cbd5e1;
+
+  --badge-new-fg: #047857;
+  --badge-new-bg: #d1fae5;
+  --badge-new-bd: #a7f3d0;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #131c2e;
+  --md-primary-fg-color--light: #1e3352;
+  --md-primary-fg-color--dark: #0d1422;
+  --md-primary-bg-color: #f1f5f9;
+  --md-primary-bg-color--light: rgba(241, 245, 249, 0.78);
+
+  --md-accent-fg-color: #60b4f0;
+  --md-accent-fg-color--transparent: rgba(96, 180, 240, 0.14);
+  --md-accent-bg-color: #0f172a;
+
+  --md-default-bg-color: #151922;
+  --md-default-fg-color: #e6edf3;
+  --md-default-fg-color--light: #adbac7;
+  --md-default-fg-color--lighter: #8b949e;
+  --md-default-fg-color--lightest: #262e3d;
+
+  --md-typeset-a-color: #66b8f3;
+  --md-code-bg-color: #1c222e;
+  --md-code-fg-color: #dbe4ee;
+
+  /* Sphinx / RTD API block tokens (dark) */
+  --api-accent: #58a6ff;
+  --api-accent-soft: #3b82c4;
+  --api-struct-accent: #a78bfa;
+  --api-struct-bg: #221e35;
+  --api-event-accent: #2dd4bf;
+  --api-event-bg: #152b2c;
+  --api-heading-bg: #1b2a3c;
+  --api-sig-bg: #17202d;
+  --api-border: #2a3e56;
+  --api-body-border: #29384c;
+  --api-text-muted: #9aa8b8;
+  --api-param-bg: #1e2a39;
+  --api-table-header-bg: #1d2534;
+
+  /* Signature syntax tokens (dark) */
+  --sig-ns-color: #8b9eb3;
+  --sig-name-color: #8ccafa;
+  --sig-param-color: #e6edf3;
+  --sig-type-color: #c4b5fd;
+  --sig-ret-color: #5eead4;
+  --sig-punct-color: #7d8fa3;
+
+  /* Surface / Card tokens (dark) */
+  --api-card-bg: #1b202b;
+  --api-card-border: #2a3344;
+  --api-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --api-card-shadow-hover: 0 8px 22px rgba(0, 0, 0, 0.44);
+  --api-sidebar-bg: #12161f;
+  --api-sidebar-active-bg: rgba(88, 166, 255, 0.12);
+
+  /* Badge palette (dark) */
+  --badge-prefix-fg: #93c5fd;
+  --badge-prefix-bg: rgba(59, 130, 246, 0.18);
+  --badge-prefix-bd: rgba(96, 165, 250, 0.35);
+
+  --badge-postfix-fg: #5eead4;
+  --badge-postfix-bg: rgba(20, 184, 166, 0.18);
+  --badge-postfix-bd: rgba(45, 212, 191, 0.35);
+
+  --badge-custom-fg: #c4b5fd;
+  --badge-custom-bg: rgba(139, 92, 246, 0.2);
+  --badge-custom-bd: rgba(167, 139, 250, 0.35);
+
+  --badge-cancel-fg: #fcd34d;
+  --badge-cancel-bg: rgba(245, 158, 11, 0.18);
+  --badge-cancel-bd: rgba(251, 191, 36, 0.35);
+
+  --badge-mutable-fg: #7dd3fc;
+  --badge-mutable-bg: rgba(14, 165, 233, 0.18);
+  --badge-mutable-bd: rgba(56, 189, 248, 0.35);
+
+  --badge-optional-fg: #cbd5e1;
+  --badge-optional-bg: rgba(148, 163, 184, 0.15);
+  --badge-optional-bd: rgba(148, 163, 184, 0.3);
+
+  --badge-new-fg: #6ee7b7;
+  --badge-new-bg: rgba(16, 185, 129, 0.18);
+  --badge-new-bd: rgba(52, 211, 153, 0.35);
+}
+
+/* --------------------------------------------------------------------------
+   2. Grid Width, Header & Reading Rhythm
+   -------------------------------------------------------------------------- */
+
+.md-grid {
+  max-width: 80rem;
+}
+
+.md-header {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+[data-md-color-scheme="slate"] .md-header {
+  border-bottom: 1px solid var(--api-border);
+}
+
+.md-typeset {
+  font-size: 0.84rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--md-default-fg-color);
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  padding-bottom: 0.45rem;
+  margin-bottom: 1.15rem;
+}
+
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-top: 2.2rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--api-border);
+}
+
+.md-typeset h3:not(.api-func-heading):not(.api-event-heading):not(.api-struct-heading) {
+  font-weight: 600;
+  margin-top: 1.75rem;
+}
+
+.md-typeset code {
+  border-radius: 3px;
+  padding: 0.08em 0.32em;
+  font-size: 0.85em;
+}
+
+.md-typeset pre > code {
+  padding: 0.85rem 1rem;
+  border-radius: 6px;
+}
+
+.md-typeset .highlight {
+  border: 1px solid var(--api-card-border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 0.9rem 0 1.2rem;
+}
+
+.md-typeset .highlight pre {
+  margin: 0;
+}
+
+/* Breadcrumbs (navigation.path) */
+.md-path {
+  font-size: 0.75rem;
+  color: var(--api-text-muted);
+  margin-bottom: 0.5rem;
+}
+
+/* --------------------------------------------------------------------------
+   3. Sphinx / RTD-Style Persistent Left Sidebar & Right TOC
+   -------------------------------------------------------------------------- */
+
+.md-sidebar--primary {
+  border-right: 1px solid var(--md-default-fg-color--lightest);
+}
+
+/* Uppercase bold section captions like RTD's .wy-menu-vertical p.caption */
+.md-nav--primary > .md-nav__list > .md-nav__item--section > .md-nav__link,
+.md-nav--primary > .md-nav__list > .md-nav__item--section > label.md-nav__link {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--api-accent);
+  margin-top: 0.85rem;
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.15rem;
+}
+
+.md-nav--primary .md-nav__link {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding-top: 0.22rem;
+  padding-bottom: 0.22rem;
+  border-radius: 4px;
+}
+
+.md-nav--primary .md-nav__link--active:not(.md-nav__container) {
+  color: var(--api-accent);
+  font-weight: 600;
+  background: var(--api-sidebar-active-bg);
+  border-left: 3px solid var(--api-accent);
+  padding-left: 0.55rem;
+  margin-left: -0.25rem;
+}
+
+/* Right-hand TOC readability for dotted Lua identifiers */
+.md-nav--secondary .md-nav__title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--api-text-muted);
+}
+
+.md-nav--secondary .md-nav .md-nav__list {
+  padding-left: 0.45rem;
+}
+
+.md-nav--secondary .md-nav__link {
+  font-size: 0.68rem;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* Collapse nested right-TOC branches except the active scroll branch */
+.md-nav--secondary .md-nav {
+  display: none;
+}
+
+.md-nav--secondary .md-nav__item:has(> .md-nav__link--active) > .md-nav,
+.md-nav--secondary .md-nav__item:has(.md-nav__link--active) > .md-nav,
+.md-nav--secondary .md-nav__item:focus-within > .md-nav,
+.md-nav--secondary:not(:has(.md-nav__link--active)) > .md-nav__list > .md-nav__item:first-child > .md-nav {
+  display: block;
+}
+
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--secondary {
+    width: 14.5rem;
+  }
+
+  /* Solid sticky sidebar titles so scrolled items never bleed behind headers */
+  .md-nav--primary .md-nav__title,
+  .md-nav--secondary .md-nav__title {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--md-default-bg-color);
+    padding: 0.45rem 0.6rem 0.5rem;
+    margin-bottom: 0.25rem;
+    border-bottom: 1px solid var(--md-default-fg-color--lightest);
+    box-shadow: 0 -0.8rem 0 0 var(--md-default-bg-color);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Sphinx-Style API Function, Event & Struct Blocks
+   -------------------------------------------------------------------------- */
+
+.md-typeset .api-func-heading,
+.md-typeset .api-event-heading,
+.md-typeset .api-struct-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1.75rem 0 0 !important;
+  padding: 0.48rem 0.85rem;
+  border-top: 3px solid var(--api-accent);
+  border-left: 1px solid var(--api-border);
+  border-right: 1px solid var(--api-border);
+  border-bottom: 1px solid var(--api-border);
+  border-radius: 4px;
+  background: var(--api-heading-bg);
+  font-family: var(--md-code-font-family);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--md-default-fg-color);
+  scroll-margin-top: 4rem;
+}
+
+.md-typeset .api-func-heading:has(+ .api-sig),
+.md-typeset .api-event-heading:has(+ .api-sig),
+.md-typeset .api-struct-heading:has(+ .api-sig) {
+  border-radius: 4px 4px 0 0;
+}
+
+.md-typeset .api-event-heading {
+  font-size: 0.95rem;
+  border-top-color: var(--api-event-accent);
+  background: var(--api-event-bg);
+}
+
+.md-typeset .api-struct-heading {
+  font-size: 0.95rem;
+  border-top-color: var(--api-struct-accent);
+  background: var(--api-struct-bg);
+}
+
+.md-typeset .api-func-heading code,
+.md-typeset .api-event-heading code,
+.md-typeset .api-struct-heading code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 700;
+  color: inherit;
+}
+
+.md-typeset .api-func-heading .headerlink,
+.md-typeset .api-event-heading .headerlink,
+.md-typeset .api-struct-heading .headerlink {
+  margin-left: auto;
+  font-family: var(--md-text-font-family);
+  font-weight: 400;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+
+.md-typeset .api-func-heading:hover .headerlink,
+.md-typeset .api-event-heading:hover .headerlink,
+.md-typeset .api-struct-heading:hover .headerlink,
+.md-typeset .api-func-heading .headerlink:focus,
+.md-typeset .api-event-heading .headerlink:focus,
+.md-typeset .api-struct-heading .headerlink:focus {
+  opacity: 1;
+}
+
+/* Signature strip fused directly under .api-func-heading */
+.api-sig {
+  margin: 0;
+  padding: 0.45rem 0.85rem;
+  background: var(--api-sig-bg);
+  border-left: 1px solid var(--api-border);
+  border-right: 1px solid var(--api-border);
+  border-bottom: 1px solid var(--api-border);
+  border-radius: 0 0 4px 4px;
+  font-family: var(--md-code-font-family);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: visible;
+}
+
+.api-sig:not(:has(.api-badges)):not(.api-sig--multiline) {
+  padding-left: calc(0.85rem + 2ch);
+  text-indent: -2ch;
+}
+
+.api-sig.api-sig--multiline {
+  white-space: pre-wrap;
+  text-indent: 0;
+  padding-left: 0.85rem;
+  overflow-x: auto;
+}
+
+.api-sig:has(.api-badges),
+.api-sig.api-sig--event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  white-space: normal;
+  text-indent: 0;
+  padding-left: 0.85rem;
+}
+
+.api-sig-payload {
+  margin-left: auto;
+  font-family: var(--md-text-font-family);
+  font-size: 0.76rem;
+  color: var(--api-text-muted);
+}
+
+.api-sig code {
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: inherit !important;
+  color: inherit;
+}
+
+.sig-ns {
+  color: var(--sig-ns-color);
+}
+
+.sig-name {
+  color: var(--sig-name-color);
+  font-weight: 700;
+}
+
+.sig-punct {
+  color: var(--sig-punct-color);
+}
+
+.sig-param {
+  color: var(--sig-param-color);
+  font-weight: 600;
+}
+
+.sig-type {
+  color: var(--sig-type-color);
+}
+
+.sig-ret {
+  color: var(--sig-ret-color);
+  font-weight: 600;
+}
+
+/* Indented definition body (matches RTD's 24px dd indentation) */
+.api-body {
+  margin: 0 0 1.75rem;
+  padding: 0.72rem 0 0.25rem 1.25rem;
+  border-left: 1px solid var(--api-border);
+}
+
+.api-body > p:first-child {
+  margin-top: 0;
+}
+
+.api-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Structured Parameters & Returns sections inside .api-body */
+.api-field-label {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--api-text-muted);
+}
+
+.api-params {
+  margin: 0.45rem 0 0.85rem;
+  padding: 0;
+}
+
+ul.api-params,
+.api-params > ul,
+.api-body ul:has(> li.api-params) {
+  list-style: none;
+  margin: 0.25rem 0 0.75rem !important;
+  padding-left: 0 !important;
+}
+
+ul.api-params > li,
+.api-params > ul > li,
+.api-body li.api-params {
+  position: relative;
+  margin: 0 0 0.42rem !important;
+  padding: 0.32rem 0.65rem 0.32rem 0.75rem;
+  border-left: 2px solid var(--api-border);
+  background: var(--api-param-bg);
+  border-radius: 0 4px 4px 0;
+  line-height: 1.5;
+}
+
+ul.api-params > li:last-child,
+.api-params > ul > li:last-child,
+.api-body li.api-params:last-child {
+  margin-bottom: 0 !important;
+}
+
+dl.api-params {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) 1fr;
+  gap: 0.35rem 1rem;
+  align-items: baseline;
+}
+
+dl.api-params dt {
+  margin: 0;
+  font-family: var(--md-code-font-family);
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+
+dl.api-params dd {
+  margin: 0;
+}
+
+.api-param-name {
+  font-family: var(--md-code-font-family);
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--md-default-fg-color);
+}
+
+.api-type {
+  display: inline-block;
+  font-family: var(--md-code-font-family);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  padding: 0.04rem 0.38rem;
+  margin: 0 0.15rem;
+  border-radius: 3px;
+  background: var(--api-sig-bg);
+  border: 1px solid var(--api-border);
+  color: var(--sig-type-color);
+  vertical-align: baseline;
+}
+
+.api-type a {
+  color: var(--api-accent);
+  text-decoration: none;
+}
+
+.api-type a:hover {
+  text-decoration: underline;
+}
+
+.api-returns {
+  margin: 0.55rem 0 0.8rem;
+  padding: 0.45rem 0.75rem;
+  background: var(--api-param-bg);
+  border-left: 3px solid var(--api-accent-soft);
+  border-radius: 0 4px 4px 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.api-returns > p {
+  margin: 0;
+}
+
+.api-returns > p + p {
+  margin-top: 0.3rem;
+}
+
+/* Inline collapsible payload tables & plain HTML <details> inside .api-body */
+.md-typeset .api-body details:not([class]) {
+  margin: 0.65rem 0 0.75rem;
+  padding: 0;
+  border: 1px solid var(--api-border);
+  border-radius: 5px;
+  background: var(--api-sig-bg);
+}
+
+.md-typeset .api-body details:not([class]) > summary {
+  padding: 0.42rem 2rem 0.42rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color);
+  cursor: pointer;
+  background: transparent;
+}
+
+.md-typeset .api-body details:not([class]) > summary::before {
+  display: none;
+}
+
+.md-typeset .api-body details:not([class])[open] > summary {
+  border-bottom: 1px solid var(--api-border);
+}
+
+.md-typeset .api-body details:not([class]) > :not(summary) {
+  margin: 0.5rem 0.75rem;
+}
+
+.md-typeset .api-body details:not([class]) table {
+  width: 100%;
+  margin: 0.25rem 0;
+  font-size: 0.77rem;
+}
+
+/* Native Markdown def_list polish inside .api-body */
+.api-body dl:not(.api-params) dt {
+  font-family: var(--md-code-font-family);
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-top: 0.5rem;
+}
+
+.api-body dl:not(.api-params) dd {
+  margin-left: 1.1rem;
+  margin-bottom: 0.4rem;
+}
+
+/* --------------------------------------------------------------------------
+   5. Badges & Phase / Mutability Pills
+   -------------------------------------------------------------------------- */
+
+.api-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0.55rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--md-text-font-family);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  line-height: 1.3;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.badge-prefix {
+  color: var(--badge-prefix-fg);
+  background: var(--badge-prefix-bg);
+  border-color: var(--badge-prefix-bd);
+}
+
+.badge-postfix {
+  color: var(--badge-postfix-fg);
+  background: var(--badge-postfix-bg);
+  border-color: var(--badge-postfix-bd);
+}
+
+.badge-custom {
+  color: var(--badge-custom-fg);
+  background: var(--badge-custom-bg);
+  border-color: var(--badge-custom-bd);
+}
+
+.badge-cancel {
+  color: var(--badge-cancel-fg);
+  background: var(--badge-cancel-bg);
+  border-color: var(--badge-cancel-bd);
+}
+
+.badge-mutable {
+  color: var(--badge-mutable-fg);
+  background: var(--badge-mutable-bg);
+  border-color: var(--badge-mutable-bd);
+}
+
+.badge-optional {
+  color: var(--badge-optional-fg);
+  background: var(--badge-optional-bg);
+  border-color: var(--badge-optional-bd);
+}
+
+.badge-new {
+  color: var(--badge-new-fg);
+  background: var(--badge-new-bg);
+  border-color: var(--badge-new-bd);
+}
+
+/* --------------------------------------------------------------------------
+   6. Landing Page & API Directory Cards (.doc-grid / .doc-card)
+   -------------------------------------------------------------------------- */
+
+.doc-hero {
+  margin: 0.5rem 0 1.5rem;
+  padding: 1.15rem 1.35rem;
+  background: var(--api-heading-bg);
+  border-left: 4px solid var(--api-accent);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.doc-hero > p:first-child {
+  margin-top: 0;
+}
+
+.doc-hero > p:last-child {
+  margin-bottom: 0;
+}
+
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15.5rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 1.15rem 0 1.75rem;
+}
+
+.doc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.15rem;
+  background: var(--api-card-bg);
+  border: 1px solid var(--api-card-border);
+  border-top: 3px solid var(--api-accent);
+  border-radius: 6px;
+  box-shadow: var(--api-card-shadow);
+  text-decoration: none !important;
+  color: var(--md-default-fg-color);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.doc-card:has(a) {
+  cursor: pointer;
+}
+
+.doc-card > p:last-child a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.doc-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--api-card-shadow-hover);
+  border-color: var(--api-accent);
+}
+
+.doc-card:focus-within {
+  outline: 2px solid var(--api-accent);
+  outline-offset: 2px;
+}
+
+.doc-card h3,
+.doc-card h4,
+.doc-card .doc-card-title {
+  margin: 0 0 0.45rem !important;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--md-default-fg-color);
+  transition: color 0.14s ease;
+}
+
+.doc-card:hover h3,
+.doc-card:hover h4,
+.doc-card:hover .doc-card-title {
+  color: var(--api-accent);
+}
+
+.doc-card .headerlink {
+  display: none;
+}
+
+.doc-card > p {
+  margin: 0.2rem 0 0.55rem;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--md-default-fg-color--light);
+}
+
+.doc-card > p:last-child {
+  margin-top: auto;
+  margin-bottom: 0;
+  padding-top: 0.45rem;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.doc-card > ul {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+}
+
+/* --------------------------------------------------------------------------
+   7. Compact Jump Lists, Struct Tables & General Tables
+   -------------------------------------------------------------------------- */
+
+.api-jump-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.65rem 0 1.25rem;
+}
+
+.api-jump-list a {
+  display: inline-block;
+  font-family: var(--md-code-font-family);
+  font-size: 0.74rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 4px;
+  background: var(--api-sig-bg);
+  border: 1px solid var(--api-border);
+  color: var(--md-typeset-a-color);
+  text-decoration: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.api-jump-list a:hover {
+  background: var(--api-heading-bg);
+  border-color: var(--api-accent);
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.8rem;
+  border: 1px solid var(--api-card-border);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--api-table-header-bg);
+  color: var(--md-default-fg-color);
+  font-weight: 700;
+  font-size: 0.76rem;
+  letter-spacing: 0.02em;
+  border-bottom: 2px solid var(--api-border);
+  padding: 0.55rem 0.8rem;
+}
+
+.md-typeset table:not([class]) td {
+  padding: 0.5rem 0.8rem;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.api-summary table {
+  width: 100%;
+  font-size: 0.79rem;
+}
+
+.api-summary table td:first-child {
+  white-space: nowrap;
+  font-family: var(--md-code-font-family);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   8. Admonitions & Tabbed Blocks
+   -------------------------------------------------------------------------- */
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 5px;
+  box-shadow: none;
+  font-size: 0.82rem;
+}
+
+.md-typeset .tabbed-set {
+  border: 1px solid var(--api-card-border);
+  border-radius: 6px;
+  padding: 0 0.85rem 0.4rem;
+  background: var(--api-card-bg);
+}
+
+/* --------------------------------------------------------------------------
+   9. Responsive Adjustments
+   -------------------------------------------------------------------------- */
+
+@media screen and (max-width: 60em) {
+  .api-body {
+    padding-left: 0.85rem;
+  }
+
+  dl.api-params {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .api-summary table td:first-child {
+    white-space: normal;
+  }
+}

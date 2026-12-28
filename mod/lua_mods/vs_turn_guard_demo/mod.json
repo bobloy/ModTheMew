@@ -1,0 +1,9 @@
+{
+  "id": "vs_turn_guard_demo",
+  "title": "VS Turn Guard Demo",
+  "version": "0.1.0",
+  "author": "ModTheMew",
+  "description": "Demonstrates depending on a Lua library mod (vs_roster_api), extending its custom event, and using cancellable combat prefix/postfix hooks.",
+  "entry": "init.lua",
+  "dependencies": ["vs_roster_api"]
+}

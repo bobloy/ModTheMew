@@ -1,0 +1,19 @@
+# Read the Docs v2 configuration for ModTheMew Lua & Native Modding API Reference
+# Host on https://readthedocs.org or https://readthedocs.com by connecting this repository.
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.12"
+  jobs:
+    pre_build:
+      - python tools/generate_api_docs.py --check
+
+mkdocs:
+  configuration: mkdocs.yml
+  fail_on_warning: true
+
+python:
+  install:
+    - requirements: docs/requirements.txt
