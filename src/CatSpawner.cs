@@ -54,7 +54,7 @@ public static unsafe class CatSpawner
     private const int BOARD_W           = 0xB8;
     private const int BOARD_H           = 0xBC;
 
-    private const int TYPEID_PLAYER_BRAIN = 1491;
+    // PlayerBrain Component TypeID resolved dynamically via GameOffsets.TypeIdPlayerBrain (1491 v1.1 -> 1496 v1.2).
 
     [StructLayout(LayoutKind.Sequential, Size = 32)]
     internal struct GameStdString
@@ -164,7 +164,7 @@ public static unsafe class CatSpawner
 
     /// <summary>
     /// Resolve a live `Ability*` on `charPtr` by its GON ability name via `Character::FindAbility`
-    /// (`const std::string&amp;`, non-destructive), with automatic fallback to `ActionCodec.TryResolveLiveAbility`.
+    /// (`const std::string&amp;`, non-destructive), with automatic fallback to `CoreCombatUtil.TryFindAbilityBySlotScan`.
     /// </summary>
     public static nint FindAbilityByName(nint charPtr, string gonName, bool includeTemporary = true)
     {
@@ -213,14 +213,7 @@ public static unsafe class CatSpawner
             }
         }
 
-        var probe = new PortableTurnAction
-        {
-            ActionKind = 2,
-            SlotKind = ActionCodec.SLOT_NONE,
-            SlotIndex = -1,
-            AbilityGonName = gonName,
-        };
-        return ActionCodec.TryResolveLiveAbility(charPtr, probe, out nint fallbackPtr) ? fallbackPtr : 0;
+        return CoreCombatUtil.TryFindAbilityBySlotScan(charPtr, gonName, out nint fallbackPtr) ? fallbackPtr : 0;
     }
 
     /// <summary>Move an existing live fighter to (tileX, tileY) with re-entrancy guard.</summary>
@@ -250,8 +243,8 @@ public static unsafe class CatSpawner
 
     /// <summary>
     /// Spawn a session-cloned retired cat (from SQLite save by cat ID) onto the live
-    /// combat arena. MUST be called on the main combat thread (use VsHooks.EnqueueMainThread
-    /// when invoking from a console/network thread).
+    /// combat arena. MUST be called on the main combat thread (use CoreThread.EnqueueMainThread
+    /// when invoking from a console/background thread).
     /// </summary>
     public static SpawnResult SpawnRetiredCatOnMainThread(
         int catId, int tileX, int tileY, int faction = 1, int faceX = 1, int faceY = 0, string defName = "PlayerCat")
@@ -274,11 +267,12 @@ public static unsafe class CatSpawner
 
     /// <summary>
     /// Spawn a session-cloned cat directly from a raw v19 `CatData` byte blob (either read from local
-    /// SQLite save or transferred from a remote peer via `VsTransport.SendCatBlob`).
+    /// SQLite save or supplied by a native plugin via `catspawner.spawnFromBlob`).
     /// </summary>
     public static SpawnResult SpawnCatFromRawBlobOnMainThread(
         byte[] rawBlob, string catName, int logCatId, int tileX, int tileY,
-        int faction = 1, int faceX = 1, int faceY = 0, string defName = "PlayerCat", nint explicitWorld = 0)
+        int faction = 1, int faceX = 1, int faceY = 0, string defName = "PlayerCat",
+        nint explicitWorld = 0, nint explicitTurnControl = 0)
     {
         var res = new SpawnResult { Name = catName ?? "", TileX = tileX, TileY = tileY, Faction = faction };
 
@@ -297,10 +291,10 @@ public static unsafe class CatSpawner
             return res;
         }
 
-        nint tc = CombatHooks.LastTurnControl;
+        nint tc = CombatHooks.ResolveActiveTurnControl(explicitTurnControl, explicitWorld);
         if (tc == 0)
         {
-            res.Error = "No active TurnControl (not in combat yet)";
+            res.Error = "No valid active TurnControl (not in combat yet)";
             return res;
         }
 
@@ -347,10 +341,8 @@ public static unsafe class CatSpawner
             return res;
         }
 
-        // 2. Spawn Character from cloned CatData (tag thread-local pending faction so VsArena.AttachBrain sees it)
+        // 2. Spawn Character from cloned CatData
         nint made = 0;
-        int prevPending = VsArena.PendingSpawnFaction;
-        VsArena.PendingSpawnFaction = faction;
         try
         {
             GameStdString gs = MakeShortGameString(defName);
@@ -360,38 +352,29 @@ public static unsafe class CatSpawner
         }
         catch (Exception ex)
         {
-            VsArena.PendingSpawnFaction = prevPending;
             res.Error = $"SpawnWithCatData faulted: {ex.Message}";
             return res;
         }
 
         if (made == 0)
         {
-            VsArena.PendingSpawnFaction = prevPending;
             res.Error = "SpawnWithCatData returned null";
             return res;
         }
 
-        try
-        {
-            // 3. Assign all 3 VS faction fields + kill_required before Start/TurnOrderAdd
-            ApplyVsFactionAndKillRequired(made, faction, killRequired: true);
+        // 3. Assign all 3 faction fields + kill_required before Start/TurnOrderAdd
+        ApplyVsFactionAndKillRequired(made, faction, killRequired: true);
 
-            // 4. Place unit on tile, orient, recompute stats, run Entity::start_all, add to TurnControl
-            if (!PlaceSpawnedCharacter(made, tc, tileX, tileY, faceX, faceY, out string placeErr))
-            {
-                res.Error = placeErr;
-                res.CharPtr = made;
-                return res;
-            }
-
-            // Re-assert all 3 faction fields + kill_required after EntityStart/RecomputeStats
-            ApplyVsFactionAndKillRequired(made, faction, killRequired: true);
-        }
-        finally
+        // 4. Place unit on tile, orient, recompute stats, run Entity::start_all, add to TurnControl
+        if (!PlaceSpawnedCharacter(made, tc, tileX, tileY, faceX, faceY, out string placeErr))
         {
-            VsArena.PendingSpawnFaction = prevPending;
+            res.Error = placeErr;
+            res.CharPtr = made;
+            return res;
         }
+
+        // Re-assert all 3 faction fields + kill_required after EntityStart/RecomputeStats
+        ApplyVsFactionAndKillRequired(made, faction, killRequired: true);
 
         CombatHooks.RegisterLiveCharacter(made);
         res.Ok = true;
@@ -420,7 +403,7 @@ public static unsafe class CatSpawner
         ofCtor((nint)(bs + BS_OFSTREAM));
 
         // Save/restore TLS RNG around CatDataPostLoad so spawning never perturbs sim RNG
-        bool hadRng = SyncEngine.TryReadRng(out ulong r0, out ulong r1, out ulong r2, out ulong r3);
+        bool hadRng = CoreCombatUtil.TryReadTlsRng(out ulong r0, out ulong r1, out ulong r2, out ulong r3);
 
         try
         {
@@ -439,7 +422,7 @@ public static unsafe class CatSpawner
         catch (Exception ex)
         {
             error = $"SerializeCatData failed: {ex.Message}";
-            if (hadRng) SyncEngine.TryWriteRng(r0, r1, r2, r3);
+            if (hadRng) CoreCombatUtil.TryWriteTlsRng(r0, r1, r2, r3);
             return 0;
         }
         finally
@@ -460,7 +443,7 @@ public static unsafe class CatSpawner
         try { postFn(catData + CATDATA_APPEARANCE); }
         catch (Exception ex) { ModTheMewCore.Log($"[CatSpawner] CatDataPostLoad warning: {ex.Message}"); }
 
-        if (hadRng) SyncEngine.TryWriteRng(r0, r1, r2, r3);
+        if (hadRng) CoreCombatUtil.TryWriteTlsRng(r0, r1, r2, r3);
         return catData;
     }
 
@@ -522,10 +505,11 @@ public static unsafe class CatSpawner
             nint arr = ((delegate* unmanaged[Cdecl]<nint, nint>)fnHier)(brainPtr);
             if (arr == 0 || !ModTheMewCore.IsReadablePub(arr, 64)) return false;
             int* ids = (int*)arr;
+            int playerBrainTypeId = GameOffsets.TypeIdPlayerBrain;
             for (int i = 0; i < 16; i++)
             {
                 int id = ids[i];
-                if (id == TYPEID_PLAYER_BRAIN) return true;
+                if (id == playerBrainTypeId) return true;
                 if (id < 0) break;
             }
         }

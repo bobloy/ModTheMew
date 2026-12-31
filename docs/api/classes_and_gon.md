@@ -282,7 +282,7 @@ Unregister a Lua custom class and clear its GON/SWF/EventBus hooks cleanly.
 
 ## `mew.gon`: Runtime `.gon.append` / `.gon.patch` & Live GON Reader {: #mew-gon }
 
-Append new definitions or patch existing keys inside virtual GON files at runtime, and inspect decoded GON trees directly as Lua tables.
+Append new definitions or patch existing keys inside virtual GON files at runtime, and inspect decoded GON trees directly as Lua tables (including `v1.2`'s `butch_quest_config` and `butch_quest_rewards` tables).
 
 ```lua
 mew.gon.append("data/abilities/abilities.gon", [[

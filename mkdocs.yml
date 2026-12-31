@@ -1,5 +1,5 @@
 site_name: ModTheMew Documentation
-site_description: Lua modding SDK, EventBus reference, custom classes, and multiplayer documentation for Mewgenics
+site_description: Hot-reload Lua modding SDK, EventBus reference, custom classes, and native C-ABI v3 plugin documentation for Mewgenics
 site_url: https://modthemew-docs.pages.dev/
 repo_url: https://github.com/bobloy/ModTheMew
 repo_name: bobloy/ModTheMew
@@ -12,18 +12,15 @@ exclude_docs: |
   *_intel.md
   community_research.md
   console_commands.md
-  coop_guide.md
   custom_classes_guide.md
   ecosystem_dec2026.md
   existing_framework_analysis.md
   images/*
   lua_types/*
-  multiplayer_host_ecosystem.md
-  prestige_gauntlet_design.md
+  mp_extraction_spec.md
   re_*.md
   requirements.txt
   sdk_offsets.md
-  tournaments_and_raids.md
   tyler_glaiel_comments.md
 
 theme:
@@ -104,14 +101,13 @@ nav:
       - Events & Hooks: guides/event_bus.md
       - Gameplay & Difficulty Reworks: guides/gameplay_reworks.md
       - Custom Classes & GON Data: guides/custom_classes.md
-      - Multiplayer, Raids, Tournaments & Gauntlet: guides/multiplayer_dev.md
+      - Native C-ABI v3 Plugins & ModTheMew-MP: guides/multiplayer_dev.md
       - Community Mod Compatibility: community_mod_compat.md
   - API Reference:
       - Overview: api/index.md
       - EventBus Hooks: api/events.md
-      - Combat, VS, Sync & RNG: api/combat.md
+      - Combat API: api/combat.md
       - Custom Classes, GON & SWF: api/classes_and_gon.md
       - House, Cattery & Campaign: api/house_and_campaign.md
       - UI, Audio, VFX, Timers & Input: api/ui_audio_input.md
-      - Multiplayer & Matchmaker: api/multiplayer.md
       - Core, Mods, Storage & Resolver: api/core_and_mods.md

@@ -49,14 +49,19 @@ import pefile
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_PDB = os.path.join(REPO_ROOT, "game", "re", "Mewgenics.pdb")
 DEFAULT_DOC = os.path.join(REPO_ROOT, "docs", "re_phase5_phase6_targets.md")
+DEFAULT_RESOLVER_CS = os.path.join(REPO_ROOT, "src", "GameResolver.cs")
 DEFAULT_GHIDRA_SCRIPT_DIR = os.path.join(REPO_ROOT, "tools", "ghidra")
 DEFAULT_GHIDRA_PROJECT_DIR = os.path.join(REPO_ROOT, "game", "ghidra_projects")
 
 DEFAULT_GHIDRA_BAT = os.environ.get("GHIDRA_HEADLESS") or os.path.join(os.environ.get("GHIDRA_INSTALL_DIR", os.path.join(REPO_ROOT, "tools", "ghidra")), "support", "analyzeHeadless.bat")
 DEFAULT_JAVA_HOME = os.environ.get("JAVA_HOME", "")
 
+V11_BUILD_SHA256 = "4127CD6A792AE528BCA6F65A8873DD61789591937D87656C2B586A5E30EB77EA"
+V12_BUILD_SHA256 = "75FD129BD50CB7FC056530032F8846166795BAED48B3A0A745FC3E1DDB230428"
+
 KNOWN_BUILDS = {
-    "4127CD6A792AE528BCA6F65A8873DD61789591937D87656C2B586A5E30EB77EA": "v1.1.21239 (Steam buildid 25143593, Sep 2026)",
+    V11_BUILD_SHA256: "v1.1.21239 (Steam buildid 25143593, Sep 2026)",
+    V12_BUILD_SHA256: "v1.2 beta (Steam buildid 27561992, Dec 2026)",
 }
 
 DEFAULT_STEAM_PATHS = [
@@ -562,6 +567,13 @@ class BinaryAnalyzer:
         t_va, _t_vs, t_rp, t_rs = self.sections[".text"]
         self.text_va = t_va
         self.text = self.raw[t_rp : t_rp + t_rs]
+        if ".rdata" in self.sections:
+            r_va, _r_vs, r_rp, r_rs = self.sections[".rdata"]
+            self.rdata_va = r_va
+            self.rdata = self.raw[r_rp : r_rp + r_rs]
+        else:
+            self.rdata_va = 0
+            self.rdata = b""
 
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -616,6 +628,18 @@ class BinaryAnalyzer:
         if b0 == 0x48 and b1 == 0x8B and (b2 & 0xC7) in (0x41, 0x81):
             return True
         if b0 in (0x80, 0x83) and b1 in (0x79, 0xB9):
+            return True
+        # shrink-wrapped test r64, r64; jz/jnz (e.g. Brain::DrawAbilityAOE: 48 85 D2 0F 84)
+        if (
+            off + 5 <= len(buf)
+            and b0 == 0x48
+            and b1 == 0x85
+            and (b2 & 0xC0) == 0xC0
+            and (b3 in (0x74, 0x75) or (b3 == 0x0F and buf[off + 4] in (0x84, 0x85)))
+        ):
+            return True
+        # movss xmm, [rip+disp] (leaf float funcs)
+        if b0 == 0xF3 and b1 == 0x0F and b2 == 0x10:
             return True
         return False
 
@@ -678,6 +702,72 @@ class BinaryAnalyzer:
                         break
             search_pos = a_idx + 1
         return hits
+
+    def resolve_anchor(self, anchor: str) -> int | None:
+        """Resolve a function RVA via demangled-name string xref in .rdata -> .text."""
+        if not self.rdata:
+            return None
+        needle = anchor.encode("ascii") + b"\0"
+        idx = self.rdata.find(needle)
+        if idx < 0:
+            return None
+        target_rva = self.rdata_va + idx
+        xrefs: list[int] = []
+        n = len(self.text) - 7
+        for prefix in (b"\x48\x8d", b"\x4c\x8d"):
+            start = 0
+            while True:
+                p = self.text.find(prefix, start, n)
+                if p < 0:
+                    break
+                if (self.text[p + 2] & 0xC7) == 0x05:
+                    disp = struct.unpack_from("<i", self.text, p + 3)[0]
+                    instr_rva = self.text_va + p
+                    if instr_rva + 7 + disp == target_rva:
+                        xrefs.append(instr_rva)
+                start = p + 1
+        starts: set[int] = set()
+        for xr in xrefs:
+            off = xr - self.text_va
+            for back in range(1, min(0x2000, off)):
+                pos = off - back
+                if self.text[pos - 1] in (0xCC, 0x90):
+                    if self.text[pos] not in (0xCC, 0x90) and self.looks_like_fn_start(self.text, pos):
+                        if pos >= 2 and self.text[pos - 2] in (0xCC, 0x90, 0xC3):
+                            starts.add(self.text_va + pos)
+                            break
+        return next(iter(starts)) if len(starts) == 1 else None
+
+    def resolve_from_game_resolver(self, resolver_cs: str = DEFAULT_RESOLVER_CS) -> dict[str, int]:
+        """Resolve live build-independent RVAs for every target in src/GameResolver.cs."""
+        if not os.path.isfile(resolver_cs):
+            return {}
+        with open(resolver_cs, encoding="utf-8") as f:
+            src = f.read()
+        resolved: dict[str, int] = {}
+
+        m_anc = re.search(r"AnchorCatalog\s*=\s*\{(.*?)\n\s*\};", src, re.S)
+        if m_anc:
+            for key, anchor in re.findall(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', m_anc.group(1)):
+                rva = self.resolve_anchor(anchor)
+                if rva is not None:
+                    resolved[key] = rva
+
+        m_sig = re.search(r"SignatureCatalog\s*=\s*\{(.*?)\n\s*\};", src, re.S)
+        if m_sig:
+            for km in re.finditer(
+                r'\(\s*"([^"]+)"\s*,\s*(?:new\[\]\s*\{(.*?)\}|"([^"]+)")\s*\)',
+                m_sig.group(1),
+                re.S,
+            ):
+                key = km.group(1)
+                pats = re.findall(r'"([^"]+)"', km.group(2)) if km.group(2) is not None else [km.group(3)]
+                for sig in pats:
+                    hits = self.scan_signature(sig, max_hits=3)
+                    if len(hits) == 1:
+                        resolved[key] = hits[0]
+                        break
+        return resolved
 
     def analyze_prologue_and_generate_aob(
         self, rva: int, min_bytes: int = 14, max_bytes: int = 160
@@ -916,7 +1006,7 @@ def main() -> int:
         for key, expected_rva, aob in entries:
             hits = analyzer.scan_signature(aob, max_hits=5)
             unique = len(hits) == 1
-            rva_ok = unique and (hits[0] == expected_rva if analyzer.sha256 in KNOWN_BUILDS else True)
+            rva_ok = unique and (hits[0] == expected_rva if analyzer.sha256 == V11_BUILD_SHA256 else True)
             resolved_rva = hits[0] if unique else None
             fn_ok = analyzer.looks_like_fn_start(analyzer.text, resolved_rva - analyzer.text_va) if resolved_rva else False
             ok = unique and rva_ok and fn_ok
@@ -993,13 +1083,51 @@ def main() -> int:
         return 0
 
     # Mode 4: Full core hook catalog relocation & verification
+    catalog_rvas: dict[str, int] = {}
+    if pdb is None:
+        catalog_rvas = analyzer.resolve_from_game_resolver(DEFAULT_RESOLVER_CS)
+
     results: list[dict[str, Any]] = []
     failed = 0
 
     for spec in PHASE5_PHASE6_CATALOG:
         pdb_rva = pdb.by_mangled.get(spec.mangled) if pdb else None
-        target_rva = pdb_rva if pdb_rva is not None else spec.expected_rva_v11
-        pdb_match = (pdb_rva == spec.expected_rva_v11) if pdb_rva is not None else None
+        if pdb_rva is not None:
+            target_rva: int | None = pdb_rva
+            pdb_match: bool | None = (pdb_rva == spec.expected_rva_v11) if analyzer.sha256 == V11_BUILD_SHA256 else True
+        else:
+            target_rva = catalog_rvas.get(spec.key)
+            if target_rva is None and analyzer.sha256 == V11_BUILD_SHA256:
+                target_rva = spec.expected_rva_v11
+            pdb_match = None
+
+        if target_rva is None:
+            failed += 1
+            results.append(
+                {
+                    "key": spec.key,
+                    "group": spec.group,
+                    "cpp_sig": spec.cpp_sig,
+                    "mangled": spec.mangled,
+                    "rva": "--------",
+                    "rva_int": 0,
+                    "va": "--------",
+                    "pdb_verified": pdb_match,
+                    "fn_start_ok": False,
+                    "hooker_v04_ok": False,
+                    "stolen_5b": 0,
+                    "stolen_14b": 0,
+                    "rip_safe_14b": False,
+                    "mj_chain_safe": False,
+                    "rip_hazards_14b": ["unresolved in stripped binary"],
+                    "aob": "",
+                    "aob_len": 0,
+                    "aob_insns": 0,
+                    "unique": False,
+                    "ok": False,
+                }
+            )
+            continue
 
         info = analyzer.analyze_prologue_and_generate_aob(target_rva)
         ok = bool(info["unique"] and info["fn_start_ok"] and (pdb_match is not False))

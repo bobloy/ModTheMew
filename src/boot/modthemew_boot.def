@@ -55,3 +55,27 @@ EXPORTS
     MTM_LobbySetLaunchCallback
     MTM_LobbySetActionCallback
     MTM_LobbySetRefreshCallback
+    MTM_EnqueueMainThread
+    MTM_RegisterTick
+    MTM_UnregisterTick
+    MTM_SubscribeEvent
+    MTM_UnsubscribeEvent
+    MTM_GetCoreContext
+    MTM_RegisterMenuAction
+    MTM_UnregisterMenuAction
+    MTM_RegisterDevRpcHandler
+    MTM_UnregisterDevRpcHandler
+    MTM_CallCoreService
+    MTM_OverlayIsAvailable
+    MTM_OverlayUpsertPanel
+    MTM_OverlaySetPanelVisible
+    MTM_OverlayIsPanelVisible
+    MTM_OverlayRemovePanel
+    MTM_OverlaySetActionCallback
+    MTM_OverlayShowToast
+    MTM_SwfIsAvailable
+    MTM_SwfLoadSwf
+    MTM_SwfShowConfirm
+    MTM_SwfRegisterBridge
+    MTM_SwfSetTextCapture
+    MTM_SwfLobbyCommand

@@ -1,1039 +1,1202 @@
 {
-  "verified_date": "2026-12-28",
+  "verified_date": "2026-12-31",
   "binary": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Mewgenics\\Mewgenics.exe",
-  "size_bytes": 22019072,
-  "sha256": "4127CD6A792AE528BCA6F65A8873DD61789591937D87656C2B586A5E30EB77EA",
-  "build": "v1.1.21239 (Steam buildid 25143593, Sep 2026)",
-  "pe_timestamp_utc": "2026-09-05T17:31:17Z",
+  "size_bytes": 22276608,
+  "sha256": "75FD129BD50CB7FC056530032F8846166795BAED48B3A0A745FC3E1DDB230428",
+  "build": "v1.2 beta (Steam buildid 27561992, Dec 2026)",
+  "pe_timestamp_utc": "2026-12-21T04:02:25Z",
   "image_base": "0x140000000",
-  "size_of_image": "0x1574000",
+  "size_of_image": "0x15B2000",
   "scanned": {
     "anchors": 23,
-    "signatures": 101
+    "signatures": 120
   },
-  "passed": 124,
-  "total": 124,
+  "passed": 143,
+  "total": 143,
+  "rtti_type_ids": {
+    "House": 1096,
+    "MainMenu": 1246,
+    "MewDirector": 1295,
+    "TacticsObject": 1998,
+    "TurnControl": 2141,
+    "Passive": 1417,
+    "Status": 1845,
+    "Level": 1217,
+    "PauseMenu": 1464
+  },
   "hooks": {
     "BeginTurn": {
-      "rva": "0x10A9B0",
-      "va": "0x14010A9B0",
+      "rva": "0x10FD30",
+      "va": "0x14010FD30",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 08 89 54 24 10 55 56 57",
       "detail": "2 xref(s)"
     },
     "EndTurn": {
-      "rva": "0x10BC60",
-      "va": "0x14010BC60",
+      "rva": "0x110FE0",
+      "va": "0x140110FE0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 08 55 56 57 41 54 41 55",
       "detail": "1 xref(s)"
     },
     "AbilityTrigger": {
-      "rva": "0x320A0",
-      "va": "0x1400320A0",
+      "rva": "0x328A0",
+      "va": "0x1400328A0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 54 24 10 55 53 56 57 41 54 41",
       "detail": "1 xref(s)"
     },
     "AttachBrain": {
-      "rva": "0x3D5880",
-      "va": "0x1403D5880",
+      "rva": "0x3ED280",
+      "va": "0x1403ED280",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 48 89",
       "detail": "1 xref(s)"
     },
     "OnCorpsePop": {
-      "rva": "0x115E10",
-      "va": "0x140115E10",
+      "rva": "0x11B1B0",
+      "va": "0x14011B1B0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 88 50 10 55 53 56 57 41 54",
       "detail": "1 xref(s)"
     },
     "SpawnDatabaseInit": {
-      "rva": "0x7A74B0",
-      "va": "0x1407A74B0",
+      "rva": "0x7C2720",
+      "va": "0x1407C2720",
       "method": "anchor",
       "ok": true,
-      "prologue": "48 89 4C 24 08 55 53 56 57 41 54 41",
+      "prologue": "48 89 5C 24 20 55 56 57 41 54 41 55",
       "detail": "3 xref(s)"
     },
     "AttachGlobalPassive": {
-      "rva": "0x501890",
-      "va": "0x140501890",
+      "rva": "0x519FE0",
+      "va": "0x140519FE0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 20 48 89 4C 24 08 55 56",
       "detail": "1 xref(s)"
     },
     "SpawnTile": {
-      "rva": "0x502B40",
-      "va": "0x140502B40",
+      "rva": "0x51B290",
+      "va": "0x14051B290",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 4C 24 08 55 53 56 57 41 54 41",
       "detail": "1 xref(s)"
     },
     "CreateCombatObject": {
-      "rva": "0x503920",
-      "va": "0x140503920",
+      "rva": "0x51C070",
+      "va": "0x14051C070",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 48 89",
       "detail": "1 xref(s)"
     },
     "ToolTipInit": {
-      "rva": "0x8CE820",
-      "va": "0x1408CE820",
+      "rva": "0x8EC420",
+      "va": "0x1408EC420",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 6C 24 18 48 89",
       "detail": "1 xref(s)"
     },
     "ToolTipAutoscaleBg": {
-      "rva": "0x8CB760",
-      "va": "0x1408CB760",
+      "rva": "0x8E9370",
+      "va": "0x1408E9370",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 48 08 55 53 56 57 41",
       "detail": "1 xref(s)"
     },
     "StringsSetLanguage": {
-      "rva": "0x960AD0",
-      "va": "0x140960AD0",
+      "rva": "0x97FFB0",
+      "va": "0x14097FFB0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 74 24 18 48 89",
       "detail": "1 xref(s)"
     },
     "HouseInventoryInit": {
-      "rva": "0x3C98C0",
-      "va": "0x1403C98C0",
+      "rva": "0x3E0E70",
+      "va": "0x1403E0E70",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 57 48",
       "detail": "1 xref(s)"
     },
     "InventoryInsertItem": {
-      "rva": "0x2E13F0",
-      "va": "0x1402E13F0",
+      "rva": "0x2EE520",
+      "va": "0x1402EE520",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 7C 24 18 55 48",
       "detail": "1 xref(s)"
     },
     "ShopInit": {
-      "rva": "0x794CF0",
-      "va": "0x140794CF0",
+      "rva": "0x7AFF40",
+      "va": "0x1407AFF40",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 44 88 48 20 4C 89 40 18 48",
       "detail": "1 xref(s)"
     },
     "MewsicInit": {
-      "rva": "0x23F440",
-      "va": "0x14023F440",
+      "rva": "0x24AB70",
+      "va": "0x14024AB70",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 48 08 55 53 56 57 41",
       "detail": "1 xref(s)"
     },
     "MewsicNextRadioSong": {
-      "rva": "0x2439B0",
-      "va": "0x1402439B0",
+      "rva": "0x24F0E0",
+      "va": "0x14024F0E0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 4C 24 08 55 56",
       "detail": "1 xref(s)"
     },
     "AudioLoadSfxSet": {
-      "rva": "0x956110",
-      "va": "0x140956110",
+      "rva": "0x9755F0",
+      "va": "0x1409755F0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 20 44 88 40 18 48",
       "detail": "3 xref(s)"
     },
     "CatStatsMutate": {
-      "rva": "0xB55B0",
-      "va": "0x1400B55B0",
+      "rva": "0xBA210",
+      "va": "0x1400BA210",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 20 44 89 40 18 89",
       "detail": "1 xref(s)"
     },
     "FurnitureGridInit": {
-      "rva": "0x2E8BD0",
-      "va": "0x1402E8BD0",
+      "rva": "0x2F5E00",
+      "va": "0x1402F5E00",
       "method": "anchor",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "1 xref(s)"
     },
     "MapSelectEvent": {
-      "rva": "0x3968E0",
-      "va": "0x1403968E0",
+      "rva": "0x3A8FE0",
+      "va": "0x1403A8FE0",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 4C 89 40 18 48 89 50 10 48",
       "detail": "1 xref(s)"
     },
     "MapSelectBossLevel": {
-      "rva": "0x395930",
-      "va": "0x140395930",
+      "rva": "0x3A7D80",
+      "va": "0x1403A7D80",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 18 4C 89 48 20 48",
       "detail": "1 xref(s)"
     },
     "TacticsPathfind": {
-      "rva": "0x8AEC40",
-      "va": "0x1408AEC40",
+      "rva": "0x8CC660",
+      "va": "0x1408CC660",
       "method": "anchor",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 18 4C 89 48 20 48",
       "detail": "2 xref(s)"
     },
     "EnqueueAction": {
-      "rva": "0x8E3870",
-      "va": "0x1408E3870",
+      "rva": "0x9017E0",
+      "va": "0x1409017E0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 18 48 89",
       "detail": "unique (32B sig)"
     },
     "TurnControlNextTurn": {
-      "rva": "0x8E3C60",
-      "va": "0x1408E3C60",
+      "rva": "0x901BD0",
+      "va": "0x140901BD0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 4C 24 08 55 53 56 57 41 54 41",
-      "detail": "unique (64B sig)"
+      "detail": "unique (77B sig [fallback #1])"
     },
     "PlayerBrainRequestAction": {
-      "rva": "0x7789C0",
-      "va": "0x1407789C0",
+      "rva": "0x7930F0",
+      "va": "0x1407930F0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 74 24 10 48 89",
       "detail": "unique (40B sig)"
     },
     "SlotUpdateDynamicValue": {
-      "rva": "0x44450",
-      "va": "0x140044450",
+      "rva": "0x44CC0",
+      "va": "0x140044CC0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (24B sig)"
     },
     "BrainUpdateDecision": {
-      "rva": "0x137EF0",
-      "va": "0x140137EF0",
+      "rva": "0x13D3E0",
+      "va": "0x14013D3E0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 10 48 89 70 18 55",
       "detail": "unique (15B sig)"
     },
     "CharacterFace": {
-      "rva": "0x10CE50",
-      "va": "0x14010CE50",
+      "rva": "0x1121D0",
+      "va": "0x1401121D0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 20 55 56 57 41 54 41 55",
       "detail": "unique (24B sig)"
     },
     "LevelUpdate": {
-      "rva": "0x3611E0",
-      "va": "0x1403611E0",
+      "rva": "0x373440",
+      "va": "0x140373440",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 55 53 56 57 41 54 41 55 41",
-      "detail": "unique (66B sig)"
+      "detail": "unique (66B sig [fallback #1])"
     },
     "CatDatabaseGetCat": {
-      "rva": "0xD7220",
-      "va": "0x1400D7220",
+      "rva": "0xDC0E0",
+      "va": "0x1400DC0E0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 74 24 20 48 89",
       "detail": "unique (24B sig)"
     },
     "TriggerSaveScum": {
-      "rva": "0x8E1610",
-      "va": "0x1408E1610",
+      "rva": "0x8FF2C0",
+      "va": "0x1408FF2C0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 08 55 56 57 41 54",
       "detail": "unique (48B sig)"
     },
     "SerializeCatData": {
-      "rva": "0x22F410",
-      "va": "0x14022F410",
+      "rva": "0x23AB30",
+      "va": "0x14023AB30",
       "method": "signature",
       "ok": true,
       "prologue": "40 55 53 56 57 41 56 48 8B EC 48 81",
       "detail": "unique (21B sig)"
     },
     "CatDataAlloc": {
-      "rva": "0xD3E0A4",
-      "va": "0x140D3E0A4",
+      "rva": "0xD6A3B4",
+      "va": "0x140D6A3B4",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 48 83 EC 20 48 8B D9 EB 0F 48",
       "detail": "unique (14B sig)"
     },
     "CatDataCtor": {
-      "rva": "0x5D6B0",
-      "va": "0x14005D6B0",
+      "rva": "0x5EF80",
+      "va": "0x14005EF80",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 4C 24 08 48 83 EC 28 4C 8B C1",
       "detail": "unique (19B sig)"
     },
     "CatDataPostLoad": {
-      "rva": "0x7393E0",
-      "va": "0x1407393E0",
+      "rva": "0x753690",
+      "va": "0x140753690",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 55 56 41 56 41 57 48 83 EC 60",
       "detail": "unique (21B sig)"
     },
     "SpawnWithCatData": {
-      "rva": "0x7ACFD0",
-      "va": "0x1407ACFD0",
+      "rva": "0x7C8000",
+      "va": "0x1407C8000",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 54 24 10 48 89 4C 24 08 53 56",
       "detail": "unique (36B sig)"
     },
     "TacticsMove": {
-      "rva": "0x832160",
-      "va": "0x140832160",
+      "rva": "0x84F250",
+      "va": "0x14084F250",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 10 44 88 40 18 48",
       "detail": "unique (30B sig)"
     },
     "TurnOrderAdd": {
-      "rva": "0x8E5520",
-      "va": "0x1408E5520",
+      "rva": "0x903490",
+      "va": "0x140903490",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 74 24 10 48 89",
       "detail": "unique (30B sig)"
     },
     "EntityStart": {
-      "rva": "0x969F30",
-      "va": "0x140969F30",
+      "rva": "0x9895F0",
+      "va": "0x1409895F0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 56 48 83 EC 20 48 8B",
       "detail": "unique (24B sig)"
     },
     "RecomputeStats": {
-      "rva": "0x102520",
-      "va": "0x140102520",
+      "rva": "0x107850",
+      "va": "0x140107850",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 44 88 40 18 48 89 50 10 55",
       "detail": "unique (30B sig)"
     },
     "OfstreamCtor": {
-      "rva": "0x32DC60",
-      "va": "0x14032DC60",
+      "rva": "0x33EC20",
+      "va": "0x14033EC20",
       "method": "signature",
       "ok": true,
       "prologue": "4C 8B DC 49 89 5B 18 49 89 6B 20 89",
       "detail": "unique (53B sig)"
     },
     "ByteStreamDtor": {
-      "rva": "0x9BF900",
-      "va": "0x1409BF900",
+      "rva": "0x9E27E0",
+      "va": "0x1409E27E0",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 48 83 EC 20 80 79 20 00 48 8B",
       "detail": "unique (15B sig)"
     },
     "ButtonSetup": {
-      "rva": "0x97E1F0",
-      "va": "0x14097E1F0",
+      "rva": "0x99D880",
+      "va": "0x14099D880",
       "method": "signature",
       "ok": true,
       "prologue": "4C 8B DC 49 89 5B 08 49 89 6B 10 4D",
       "detail": "unique (32B sig)"
     },
     "ButtonUpdate": {
-      "rva": "0x97E330",
-      "va": "0x14097E330",
+      "rva": "0x99D9C0",
+      "va": "0x14099D9C0",
       "method": "signature",
       "ok": true,
       "prologue": "40 55 57 48 8B EC 48 83 EC 48 48 8B",
       "detail": "unique (16B sig)"
     },
     "ButtonClick": {
-      "rva": "0x97E8E0",
-      "va": "0x14097E8E0",
+      "rva": "0x99DF70",
+      "va": "0x14099DF70",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 74 24 18 57 48 83 EC 60 33 F6",
       "detail": "unique (36B sig)"
     },
     "CharacterReceiveDamage": {
-      "rva": "0x110120",
-      "va": "0x140110120",
+      "rva": "0x115540",
+      "va": "0x140115540",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 10 55 56 57 41 54",
-      "detail": "unique (25B sig)"
+      "detail": "unique (72B sig [fallback #1])"
     },
     "CharacterReceiveDamagePassives": {
-      "rva": "0x10F010",
-      "va": "0x14010F010",
+      "rva": "0x114430",
+      "va": "0x140114430",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 44 88 48 20 4C 89 40 18 55",
       "detail": "unique (14B sig)"
     },
     "TacticsObjectReceiveDamage": {
-      "rva": "0x832510",
-      "va": "0x140832510",
+      "rva": "0x84F600",
+      "va": "0x14084F600",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 10 48 89 48 08 55",
       "detail": "unique (26B sig)"
     },
     "ApplyStatus": {
-      "rva": "0x483120",
-      "va": "0x140483120",
+      "rva": "0x49B220",
+      "va": "0x14049B220",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 48 89",
       "detail": "unique (24B sig)"
     },
     "StatusRemoveStacks": {
-      "rva": "0x810980",
-      "va": "0x140810980",
+      "rva": "0x82CD30",
+      "va": "0x14082CD30",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 57 48 83 EC 20 29 51",
       "detail": "unique (17B sig)"
     },
     "PassiveSafeRemove": {
-      "rva": "0x767FA0",
-      "va": "0x140767FA0",
+      "rva": "0x7826D0",
+      "va": "0x1407826D0",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 48 83 EC 20 80 79 75 00 48 8B",
       "detail": "unique (15B sig)"
     },
     "CharacterDie": {
-      "rva": "0x115070",
-      "va": "0x140115070",
+      "rva": "0x11A410",
+      "va": "0x14011A410",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 44 88 4C 24 20 4C 89",
       "detail": "unique (15B sig)"
     },
     "CharacterPopCorpse": {
-      "rva": "0x115D90",
-      "va": "0x140115D90",
+      "rva": "0x11B130",
+      "va": "0x14011B130",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 57 48 83 EC 20 80 B9",
       "detail": "unique (17B sig)"
     },
     "SpawnCharacter": {
-      "rva": "0x7ACF70",
-      "va": "0x1407ACF70",
+      "rva": "0x7C7FA0",
+      "va": "0x1407C7FA0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 54 24 10 57 48",
       "detail": "unique (18B sig)"
     },
     "CharacterOnSpawnCharacter": {
-      "rva": "0x11C0A0",
-      "va": "0x14011C0A0",
+      "rva": "0x121470",
+      "va": "0x140121470",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 20 4C 89 44 24 18 48 89",
       "detail": "unique (38B sig)"
     },
     "LevelGameEndingCleanup": {
-      "rva": "0x363760",
-      "va": "0x140363760",
+      "rva": "0x375A00",
+      "va": "0x140375A00",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 55 57",
       "detail": "unique (33B sig)"
     },
     "CharacterOnBattleEnd": {
-      "rva": "0x117410",
-      "va": "0x140117410",
+      "rva": "0x11C7B0",
+      "va": "0x14011C7B0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 55 56 57 41 54 41 55",
       "detail": "unique (32B sig)"
     },
     "LevelWaveCleared": {
-      "rva": "0x361020",
-      "va": "0x140361020",
+      "rva": "0x373280",
+      "va": "0x140373280",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 57 48 83 EC 20 48 8B",
       "detail": "unique (19B sig)"
     },
     "LevelCatsDead": {
-      "rva": "0x361110",
-      "va": "0x140361110",
+      "rva": "0x373370",
+      "va": "0x140373370",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 57 48 83 EC 20 48 8B",
       "detail": "unique (14B sig)"
     },
     "KaijuWinConOnCharacterDies": {
-      "rva": "0x7E7C90",
-      "va": "0x1407E7C90",
+      "rva": "0x804050",
+      "va": "0x140804050",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 57 48 83 EC 60 80 B9",
       "detail": "unique (17B sig)"
     },
     "CharacterGetPassives": {
-      "rva": "0x117C40",
-      "va": "0x140117C40",
+      "rva": "0x11CFE0",
+      "va": "0x14011CFE0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 6C 24 18 56 57",
       "detail": "unique (48B sig)"
     },
     "TacticsObjectSafeDestroy": {
-      "rva": "0x832B80",
-      "va": "0x140832B80",
+      "rva": "0x84FC70",
+      "va": "0x14084FC70",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 48 83 EC 40 48 89 74 24 60 48",
       "detail": "unique (14B sig)"
     },
     "TurnControlRemoveCharacter": {
-      "rva": "0x8E5A60",
-      "va": "0x1408E5A60",
+      "rva": "0x9039D0",
+      "va": "0x1409039D0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (23B sig)"
     },
     "ComponentDestroy": {
-      "rva": "0x94EBA0",
-      "va": "0x14094EBA0",
+      "rva": "0x96E060",
+      "va": "0x14096E060",
       "method": "signature",
       "ok": true,
       "prologue": "40 56 48 83 EC 20 48 8B 71 18 48 85",
       "detail": "unique (19B sig)"
     },
     "CharacterFindAbility": {
-      "rva": "0x118DF0",
-      "va": "0x140118DF0",
+      "rva": "0x11E1C0",
+      "va": "0x14011E1C0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 74 24 18 48 89",
-      "detail": "unique (36B sig)"
+      "detail": "unique (70B sig)"
     },
     "SpawnDatabaseCreateAbility": {
-      "rva": "0x7AC8A0",
-      "va": "0x1407AC8A0",
+      "rva": "0x7C78D0",
+      "va": "0x1407C78D0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 4C 89 48 20 4C 89 40 18 48",
       "detail": "unique (42B sig)"
     },
     "CharacterCreateAbility": {
-      "rva": "0x1198A0",
-      "va": "0x1401198A0",
+      "rva": "0x11EC40",
+      "va": "0x14011EC40",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 20 44 89 44 24 18 48 89",
       "detail": "unique (30B sig)"
     },
     "AbilityUiBuild": {
-      "rva": "0x77B350",
-      "va": "0x14077B350",
+      "rva": "0x795E40",
+      "va": "0x140795E40",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 88 50 10 48 89 48 08 55 53",
       "detail": "unique (14B sig)"
     },
     "CombatMenuShow": {
-      "rva": "0x2AEB60",
-      "va": "0x1402AEB60",
+      "rva": "0x2BB7E0",
+      "va": "0x1402BB7E0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 18 48 89 50 10 48",
       "detail": "unique (33B sig)"
     },
     "CombatMenuUpdate": {
-      "rva": "0x2B1DC0",
-      "va": "0x1402B1DC0",
+      "rva": "0x2BEA40",
+      "va": "0x1402BEA40",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 48 08 55 53 56 57 41",
       "detail": "unique (26B sig)"
     },
     "CombatMenuHide": {
-      "rva": "0x2B32C0",
-      "va": "0x1402B32C0",
+      "rva": "0x2BFF40",
+      "va": "0x1402BFF40",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 48 89 6C 24 20 57 41",
       "detail": "unique (19B sig)"
     },
     "HousePassDay": {
-      "rva": "0x1EF470",
-      "va": "0x1401EF470",
+      "rva": "0x1F9600",
+      "va": "0x1401F9600",
       "method": "signature",
       "ok": true,
       "prologue": "48 83 EC 28 80 B9 B0 00 00 00 00 75",
       "detail": "unique (20B sig)"
     },
     "HouseEndDay": {
-      "rva": "0x1E8B40",
-      "va": "0x1401E8B40",
+      "rva": "0x1F2350",
+      "va": "0x1401F2350",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 54 24 10 48 89 4C 24 08 55 53",
-      "detail": "unique (30B sig)"
+      "detail": "unique (131B sig [fallback #1])"
     },
     "HouseBeginDay": {
-      "rva": "0x1EE8E0",
-      "va": "0x1401EE8E0",
+      "rva": "0x1F86F0",
+      "va": "0x1401F86F0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 48 08 55 53 56 57 41",
-      "detail": "unique (30B sig)"
+      "detail": "unique (70B sig [fallback #1])"
     },
     "AdventureBoxTryPlaceCat": {
-      "rva": "0xAED00",
-      "va": "0x1400AED00",
+      "rva": "0xB3940",
+      "va": "0x1400B3940",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 48 89",
       "detail": "unique (37B sig)"
     },
     "AdventureBoxTryRemoveCat": {
-      "rva": "0xAF960",
-      "va": "0x1400AF960",
+      "rva": "0xB45A0",
+      "va": "0x1400B45A0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B 81 00 01 00 00 45 33 C9 48 39",
       "detail": "unique (25B sig)"
     },
     "AdventureBoxDepart": {
-      "rva": "0xADBF0",
-      "va": "0x1400ADBF0",
+      "rva": "0xB2830",
+      "va": "0x1400B2830",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 4C 24 08 55 53 56 57 41 54 41",
       "detail": "unique (32B sig)"
     },
     "MapEnterNode": {
-      "rva": "0x391C20",
-      "va": "0x140391C20",
+      "rva": "0x3A4070",
+      "va": "0x1403A4070",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 08 55 56 57 41 54",
       "detail": "unique (43B sig)"
     },
     "ShopBuyItem": {
-      "rva": "0x79A600",
-      "va": "0x14079A600",
+      "rva": "0x7B5850",
+      "va": "0x1407B5850",
       "method": "signature",
       "ok": true,
       "prologue": "48 83 EC 68 80 79 7B 00 74 10 48 8B",
       "detail": "unique (17B sig)"
     },
     "ShopObtainItem": {
-      "rva": "0x79ACB0",
-      "va": "0x14079ACB0",
+      "rva": "0x7B5F00",
+      "va": "0x1407B5F00",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 4C 89 44 24 18 55 56",
       "detail": "unique (33B sig)"
     },
     "LevelUpGenerateOptions": {
-      "rva": "0x384450",
-      "va": "0x140384450",
+      "rva": "0x396750",
+      "va": "0x140396750",
       "method": "signature",
       "ok": true,
       "prologue": "88 54 24 10 55 53 56 57 41 54 41 56",
       "detail": "unique (14B sig)"
     },
     "LevelUpSelectOption": {
-      "rva": "0x3835D0",
-      "va": "0x1403835D0",
+      "rva": "0x3958C0",
+      "va": "0x1403958C0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 20 48 89 54 24 10 55 56",
       "detail": "unique (29B sig)"
     },
     "WorldEventSetupOptions": {
-      "rva": "0x91A7E0",
-      "va": "0x14091A7E0",
+      "rva": "0x938AA0",
+      "va": "0x140938AA0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 48 08 55 53 56 57 41",
       "detail": "unique (44B sig)"
     },
     "WorldEventDoResult": {
-      "rva": "0x9173A0",
-      "va": "0x1409173A0",
+      "rva": "0x935610",
+      "va": "0x140935610",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 08 55 56 57 41 54",
       "detail": "unique (29B sig)"
     },
     "SaveOpenOrCreate": {
-      "rva": "0x229CD0",
-      "va": "0x140229CD0",
+      "rva": "0x2353D0",
+      "va": "0x1402353D0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 08 48 89 50 10 55",
       "detail": "unique (26B sig)"
     },
     "SaveEndSave": {
-      "rva": "0x22AB50",
-      "va": "0x14022AB50",
+      "rva": "0x236250",
+      "va": "0x140236250",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 55 56 57 41 54 41 55",
       "detail": "unique (39B sig)"
     },
     "HouseSave": {
-      "rva": "0x1E6810",
-      "va": "0x1401E6810",
+      "rva": "0x1F0020",
+      "va": "0x1401F0020",
       "method": "signature",
       "ok": true,
       "prologue": "40 55 53 56 57 41 54 41 55 41 56 41",
       "detail": "unique (21B sig)"
     },
     "HouseLoad": {
-      "rva": "0x1E6D60",
-      "va": "0x1401E6D60",
+      "rva": "0x1F0570",
+      "va": "0x1401F0570",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 55 56 57 41 54 41 55",
       "detail": "unique (42B sig)"
     },
     "DirectorAddScene": {
-      "rva": "0x9D4950",
-      "va": "0x1409D4950",
+      "rva": "0x9CA290",
+      "va": "0x1409CA290",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 48 89 74 24 20 48 89",
       "detail": "unique (20B sig)"
     },
     "YesNoPromptOpen": {
-      "rva": "0x77DD30",
-      "va": "0x14077DD30",
+      "rva": "0x798A30",
+      "va": "0x140798A30",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 4C 89 40 18 48 89 50 10 48",
       "detail": "unique (23B sig)"
     },
     "FileManagerGetFile": {
-      "rva": "0x99FF50",
-      "va": "0x14099FF50",
+      "rva": "0x9C0340",
+      "va": "0x1409C0340",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 44 88 4C 24 20 48 89",
       "detail": "unique (47B sig)"
     },
     "FileManagerGetCombineFiles": {
-      "rva": "0x9A09F0",
-      "va": "0x1409A09F0",
+      "rva": "0x9C0E20",
+      "va": "0x1409C0E20",
       "method": "signature",
       "ok": true,
       "prologue": "44 88 4C 24 20 4C 89 44 24 18 48 89",
       "detail": "unique (21B sig)"
     },
     "GonResourceCombinedDecode": {
-      "rva": "0x9A64A0",
-      "va": "0x1409A64A0",
+      "rva": "0x9C6340",
+      "va": "0x1409C6340",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 54 24 10 48 89 4C 24 08 55 53",
       "detail": "unique (30B sig)"
     },
     "GonObjectLoadFromBuffer": {
-      "rva": "0x940840",
-      "va": "0x140940840",
+      "rva": "0x95FCC0",
+      "va": "0x14095FCC0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 48 89 58 10 48 89 48 08 55",
       "detail": "unique (33B sig)"
     },
     "GonObjectAppend": {
-      "rva": "0x945410",
-      "va": "0x140945410",
+      "rva": "0x9648D0",
+      "va": "0x1409648D0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (33B sig)"
     },
     "GonObjectPatchMerge": {
-      "rva": "0x946680",
-      "va": "0x140946680",
+      "rva": "0x965B40",
+      "va": "0x140965B40",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 55 56 57 41 54 41 55",
       "detail": "unique (34B sig)"
     },
     "ApplicationLoadSwf": {
-      "rva": "0x9BB9E0",
-      "va": "0x1409BB9E0",
+      "rva": "0x9DF080",
+      "va": "0x1409DF080",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 44 88 48 20 48 89 50 10 48",
       "detail": "unique (31B sig)"
     },
     "MewDirectorInit": {
-      "rva": "0x3A6B90",
-      "va": "0x1403A6B90",
+      "rva": "0x3B9320",
+      "va": "0x1403B9320",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 54 24 10 55 56",
       "detail": "unique (33B sig)"
     },
     "FindMewDirectorAnywhere": {
-      "rva": "0x3640A0",
-      "va": "0x1403640A0",
+      "rva": "0x376340",
+      "va": "0x140376340",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
-      "detail": "unique (85B sig)"
+      "detail": "unique (85B sig [fallback #1])"
     },
     "DirectorGetScene": {
-      "rva": "0x9D4A20",
-      "va": "0x1409D4A20",
+      "rva": "0x9CA360",
+      "va": "0x1409CA360",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (33B sig)"
     },
     "DirectorGetActiveScene": {
-      "rva": "0x9D4AF0",
-      "va": "0x1409D4AF0",
+      "rva": "0x9CA430",
+      "va": "0x1409CA430",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (31B sig)"
     },
     "DirectorSuspendScene": {
-      "rva": "0x9D4C80",
-      "va": "0x1409D4C80",
+      "rva": "0x9CA5C0",
+      "va": "0x1409CA5C0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 48 89 74 24 20 41 57",
       "detail": "unique (129B sig)"
     },
     "DirectorResumeScene": {
-      "rva": "0x9D4D40",
-      "va": "0x1409D4D40",
+      "rva": "0x9CA680",
+      "va": "0x1409CA680",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 18 48 89 74 24 20 41 57",
       "detail": "unique (129B sig)"
     },
     "DirectorDestroyScene": {
-      "rva": "0x9D4E00",
-      "va": "0x1409D4E00",
+      "rva": "0x9CA740",
+      "va": "0x1409CA740",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 54 24 10 55 56",
       "detail": "unique (31B sig)"
     },
     "SceneCreateEntity": {
-      "rva": "0x96B3E0",
-      "va": "0x14096B3E0",
+      "rva": "0x98AA70",
+      "va": "0x14098AA70",
       "method": "signature",
       "ok": true,
       "prologue": "40 57 48 83 EC 20 80 B9 B0 04 00 00",
       "detail": "unique (31B sig)"
     },
     "SceneCreateTacticsTest": {
-      "rva": "0x31C3E0",
-      "va": "0x14031C3E0",
+      "rva": "0x32D2E0",
+      "va": "0x14032D2E0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 20 55 48 83 EC 50 80 B9",
       "detail": "unique (17B sig)"
     },
     "SceneCreateMainMenu": {
-      "rva": "0x1BDEA0",
-      "va": "0x1401BDEA0",
+      "rva": "0x1C4B40",
+      "va": "0x1401C4B40",
       "method": "signature",
       "ok": true,
-      "prologue": "48 89 5C 24 10 48 89 74 24 18 57 48",
-      "detail": "unique (62B sig)"
+      "prologue": "48 89 5C 24 10 48 89 6C 24 18 48 89",
+      "detail": "unique (297B sig [fallback #1])"
     },
     "CameraMakeMain": {
-      "rva": "0x978270",
-      "va": "0x140978270",
+      "rva": "0x997900",
+      "va": "0x140997900",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 57 48",
       "detail": "unique (22B sig)"
     },
     "RandomStateReseed": {
-      "rva": "0x94F0A0",
-      "va": "0x14094F0A0",
+      "rva": "0x96E560",
+      "va": "0x14096E560",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (43B sig)"
     },
     "MainMenuInit": {
-      "rva": "0x1B8A90",
-      "va": "0x1401B8A90",
+      "rva": "0x1BF130",
+      "va": "0x1401BF130",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 55 56 57 41 54 41 55",
-      "detail": "unique (24B sig)"
+      "detail": "unique (60B sig [fallback #1])"
     },
     "PauseMenuSetupMainSidebar": {
-      "rva": "0x28B620",
-      "va": "0x14028B620",
+      "rva": "0x298370",
+      "va": "0x140298370",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 55 56 57 41 54 41 55",
       "detail": "unique (21B sig)"
     },
     "PauseMenuSceneUnpauseNow": {
-      "rva": "0x289930",
-      "va": "0x140289930",
+      "rva": "0x296680",
+      "va": "0x140296680",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 55 48 83 EC 70 80 B9 C0 00",
       "detail": "unique (15B sig)"
     },
     "HouseInit": {
-      "rva": "0x1E02F0",
-      "va": "0x1401E02F0",
+      "rva": "0x1E98C0",
+      "va": "0x1401E98C0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 74 24 18 48 89",
       "detail": "unique (43B sig)"
     },
     "MenuPanelGetButton": {
-      "rva": "0x97C4F0",
-      "va": "0x14097C4F0",
+      "rva": "0x99BB80",
+      "va": "0x14099BB80",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 54 24 10 53 55 56 57 41 54 41",
       "detail": "unique (22B sig)"
     },
     "DefineSpriteCreateDisplayObject": {
-      "rva": "0xA583D0",
-      "va": "0x140A583D0",
+      "rva": "0xA79250",
+      "va": "0x140A79250",
       "method": "signature",
       "ok": true,
       "prologue": "40 53 48 83 EC 20 48 83 B9 30 01 00",
       "detail": "unique (14B sig)"
     },
     "DisplayObjectContainerAddChild": {
-      "rva": "0x999B90",
-      "va": "0x140999B90",
+      "rva": "0x9B97A0",
+      "va": "0x1409B97A0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 55 56 57 48 8D 6C 24",
       "detail": "unique (24B sig)"
     },
     "SceneCreateButtonBare": {
-      "rva": "0x320120",
-      "va": "0x140320120",
+      "rva": "0x331020",
+      "va": "0x140331020",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (23B sig)"
     },
     "ButtonInitClipW": {
-      "rva": "0x97DFB0",
-      "va": "0x14097DFB0",
+      "rva": "0x99D640",
+      "va": "0x14099D640",
       "method": "signature",
       "ok": true,
       "prologue": "4C 89 4C 24 20 4C 89 44 24 18 55 53",
       "detail": "unique (25B sig)"
     },
     "ButtonFixLabel": {
-      "rva": "0x97EC60",
-      "va": "0x14097EC60",
+      "rva": "0x99E2F0",
+      "va": "0x14099E2F0",
       "method": "signature",
       "ok": true,
       "prologue": "4C 8B DC 49 89 5B 18 57 48 81 EC 80",
       "detail": "unique (22B sig)"
     },
     "ButtonManagerGenerateNav": {
-      "rva": "0x981020",
-      "va": "0x140981020",
+      "rva": "0x9A06F0",
+      "va": "0x1409A06F0",
       "method": "signature",
       "ok": true,
       "prologue": "48 8B C4 F2 0F 11 48 10 53 55 56 57",
       "detail": "unique (14B sig)"
     },
     "StdStringAssign": {
-      "rva": "0x520D0",
-      "va": "0x1400520D0",
+      "rva": "0x52AE0",
+      "va": "0x140052AE0",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 10 48 89 6C 24 18 56 57",
       "detail": "unique (22B sig)"
     },
     "StdWStringAssign": {
-      "rva": "0x5B150",
-      "va": "0x14005B150",
+      "rva": "0x5C460",
+      "va": "0x14005C460",
       "method": "signature",
       "ok": true,
       "prologue": "48 89 5C 24 08 48 89 6C 24 10 48 89",
       "detail": "unique (28B sig)"
     },
+    "SceneCreateRenderCore": {
+      "rva": "0x55FC0",
+      "va": "0x140055FC0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "40 53 55 41 56 48 83 EC 20 80 B9 B0",
+      "detail": "unique (77B sig)"
+    },
+    "SceneCreateCamera": {
+      "rva": "0x562A0",
+      "va": "0x1400562A0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 6C 24 20 57 48 83 EC 20 80 B9",
+      "detail": "unique (85B sig)"
+    },
+    "SceneCreateRendererEmpty": {
+      "rva": "0x379310",
+      "va": "0x140379310",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 20 55 48 83 EC 20 80 B9",
+      "detail": "unique (84B sig)"
+    },
+    "RendererInit": {
+      "rva": "0x999F90",
+      "va": "0x140999F90",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 18 48 89 54 24 10 55 56",
+      "detail": "unique (26B sig)"
+    },
+    "RendererFindChild": {
+      "rva": "0x5B410",
+      "va": "0x14005B410",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 54 24 10 53 56 57 48 83 EC 60",
+      "detail": "unique (144B sig)"
+    },
+    "DisplayObjectContainerFindChild": {
+      "rva": "0x9BA1B0",
+      "va": "0x1409BA1B0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 08 48 89 54 24 10 55 56",
+      "detail": "unique (25B sig)"
+    },
+    "DisplayObjectContainerFindDirect": {
+      "rva": "0x9B9DC0",
+      "va": "0x1409B9DC0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 54 24 10 48 89 4C 24 08 55 53",
+      "detail": "unique (35B sig)"
+    },
+    "DynamicTextBoxSetText": {
+      "rva": "0x9AE4B0",
+      "va": "0x1409AE4B0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 08 48 89 74 24 18 48 89",
+      "detail": "unique (24B sig)"
+    },
+    "DynamicTextBoxSetColor": {
+      "rva": "0x9AE250",
+      "va": "0x1409AE250",
+      "method": "signature",
+      "ok": true,
+      "prologue": "F3 0F 10 15 EC 6E 7C 00 4C 8B D9 F3",
+      "detail": "unique (20B sig)"
+    },
+    "MovieClipGotoAndStopInt": {
+      "rva": "0x9C88C0",
+      "va": "0x1409C88C0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "40 53 48 83 EC 20 48 8B D9 E8 72 FE",
+      "detail": "unique (18B sig)"
+    },
+    "MovieClipGotoAndStopStr": {
+      "rva": "0x9C8B70",
+      "va": "0x1409C8B70",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 08 48 89 6C 24 18 48 89",
+      "detail": "unique (38B sig)"
+    },
+    "CameraGetMouse": {
+      "rva": "0x998D60",
+      "va": "0x140998D60",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 08 57 48 81 EC B0 00 00",
+      "detail": "unique (16B sig)"
+    },
+    "ButtonEnable": {
+      "rva": "0x99E270",
+      "va": "0x14099E270",
+      "method": "signature",
+      "ok": true,
+      "prologue": "83 B9 F0 02 00 00 04 75 0D F6 DA 1B",
+      "detail": "unique (16B sig)"
+    },
+    "StdStringDtor": {
+      "rva": "0x53190",
+      "va": "0x140053190",
+      "method": "signature",
+      "ok": true,
+      "prologue": "40 53 48 83 EC 20 48 8B 51 18 48 8B",
+      "detail": "unique (17B sig)"
+    },
+    "StdWStringDtor": {
+      "rva": "0x52CA0",
+      "va": "0x140052CA0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "40 53 48 83 EC 20 48 8B 51 18 48 8B",
+      "detail": "unique (17B sig)"
+    },
     "AttachPassive": {
-      "rva": "0x4CCB20",
-      "va": "0x1404CCB20",
+      "rva": "0x4E4FD0",
+      "va": "0x1404E4FD0",
       "method": "signature",
       "ok": true,
       "prologue": "44 89 44 24 18 48 89 54 24 10 48 89",
-      "detail": "unique (27B sig)"
+      "detail": "unique (30B sig [fallback #1])"
+    },
+    "BrainDrawAbilityAOE": {
+      "rva": "0x13FF60",
+      "va": "0x14013FF60",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 85 D2 0F 84 5D 11 00 00 48 8B C4",
+      "detail": "unique (32B sig)"
+    },
+    "DirectorUpdate": {
+      "rva": "0x9CAAD0",
+      "va": "0x1409CAAD0",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 10 48 89 6C 24 18 48 89",
+      "detail": "unique (48B sig)"
+    },
+    "SceneUnlockedUpdate": {
+      "rva": "0x98A540",
+      "va": "0x14098A540",
+      "method": "signature",
+      "ok": true,
+      "prologue": "48 89 5C 24 10 48 89 6C 24 18 57 48",
+      "detail": "unique (48B sig)"
+    },
+    "TurnOrderPortraitUpdate": {
+      "rva": "0x909C50",
+      "va": "0x140909C50",
+      "method": "signature",
+      "ok": true,
+      "prologue": "40 53 48 83 EC 30 48 8B 41 18 48 8B",
+      "detail": "unique (48B sig)"
     }
   },
   "string_sentinels": {
     "MewDirector_ctor": {
       "found": true,
       "xrefs": [
-        "0x3A84FD"
+        "0x3BAC8D"
       ]
     },
     "ConsoleProcessor": {
       "found": true,
       "xrefs": [
-        "0xA1518B"
+        "0xA3622B"
       ]
     },
     "InsertUnitTurnOrder": {
       "found": true,
       "xrefs": [
-        "0x8E284B"
+        "0x9007BB"
       ]
     },
     "ComponentRegistry": {
       "found": true,
       "xrefs": [
-        "0x3D5FFF",
-        "0x3D604B",
-        "0x3D6099",
-        "0x3D60ED",
-        "0x3D6157"
+        "0x3ED9FF",
+        "0x3EDA4B",
+        "0x3EDA99",
+        "0x3EDAED",
+        "0x3EDB57"
       ]
     }
   }

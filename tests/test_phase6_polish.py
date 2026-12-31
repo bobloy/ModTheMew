@@ -1,30 +1,25 @@
-"""VS polish offline tests: VS Lua rulesets, host-authoritative snapshot/desync wiring, and symmetric `.lvl` arenas."""
+"""Lean core framework polish offline tests: retained framework Lua mods and synthetic binary `.lvl` format parser."""
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import re
 import struct
 import unittest
 
-from tests.validators import REPO_ROOT, validate_lua_syntax_balance
+from tests.validators import REPO_ROOT, validate_lua_mod_manifest, validate_lua_syntax_balance
 
-REQUIRED_ARENA_PRESETS = ("open_pit", "four_pillars", "twin_bridges")
 PLAYER_SPAWN_ID = 1
 WATER_TILE_ID = 1
-COVER_OBJECT_SPAWN_IDS = {
-    "Rock": 5000,
-    "StaticTallA": 5003,
-    "Static1x1A": 5016,
-    "Static1x1B": 5017,
-    "Boulder": 5031,
-    "LabSupportPillar": 5050,
-}
+RETAINED_FRAMEWORK_MODS = (
+    "combat_logger",
+    "custom_class_chronomancer",
+    "difficulty_rework_demo",
+)
 
 
-# ── Binary `.lvl` (`glaiel::LevelResource`) & `arenas.json` Validators ────────
+# ── Binary `.lvl` (`glaiel::LevelResource`) Format Validator ──────────────────
 
 def build_synthetic_lvl_bytes(
     width: int = 10,
@@ -226,315 +221,46 @@ def parse_and_validate_lvl_bytes(
     }
 
 
-def validate_arenas_manifest(
-    manifest: dict,
-    lvl_blobs: dict[str, bytes] | None = None,
-    required_presets: tuple[str, ...] = REQUIRED_ARENA_PRESETS,
-) -> dict:
-    """Validate `mod/arenas/arenas.json` schema, vertical-axis symmetry, and optional `.lvl` cross-checks."""
-    if not isinstance(manifest, dict):
-        raise ValueError("arenas.json root must be a JSON object")
-    if manifest.get("version") != 1:
-        raise ValueError(f"arenas.json unsupported version: {manifest.get('version')!r}")
-    if manifest.get("format") != "modthemew.arenas.v1":
-        raise ValueError(f"arenas.json unexpected format: {manifest.get('format')!r}")
+class TestCoreFrameworkPolishAndLevelFormat(unittest.TestCase):
+    def test_retained_framework_lua_mods_lf_syntax_and_contracts(self) -> None:
+        lua_mods_root = os.path.join(REPO_ROOT, "mod", "lua_mods")
+        self.assertTrue(os.path.isdir(lua_mods_root), f"Missing {lua_mods_root}")
 
-    arenas = manifest.get("arenas")
-    if not isinstance(arenas, dict) or not arenas:
-        raise ValueError("arenas.json 'arenas' must be a non-empty object")
+        for mod_id in RETAINED_FRAMEWORK_MODS:
+            mod_dir = os.path.join(lua_mods_root, mod_id)
+            manifest_path = os.path.join(mod_dir, "mod.json")
+            init_path = os.path.join(mod_dir, "init.lua")
+            self.assertTrue(os.path.isfile(manifest_path), f"Missing {manifest_path}")
+            self.assertTrue(os.path.isfile(init_path), f"Missing {init_path}")
 
-    default_arena = manifest.get("defaultArena")
-    if not isinstance(default_arena, str) or default_arena not in arenas:
-        raise ValueError(f"arenas.json 'defaultArena' ({default_arena!r}) must exist in 'arenas'")
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+            validate_lua_mod_manifest(manifest, mod_dir, expected_id=mod_id)
 
-    for req_id in required_presets:
-        if req_id not in arenas:
-            raise ValueError(f"arenas.json missing required symmetric preset '{req_id}'")
+            with open(init_path, "rb") as fb:
+                raw = fb.read()
+            self.assertNotIn(b"\r\n", raw, f"{mod_id}/init.lua must preserve pure LF line endings")
+            src = raw.decode("utf-8")
+            validate_lua_syntax_balance(src, label=f"mod/lua_mods/{mod_id}/init.lua")
 
-    for arena_key, entry in arenas.items():
-        if not isinstance(entry, dict):
-            raise ValueError(f"Arena '{arena_key}' must be an object")
-        if entry.get("id") != arena_key:
-            raise ValueError(f"Arena '{arena_key}' id mismatch: {entry.get('id')!r}")
-        for str_field in ("name", "lvlFile", "description", "coverObject"):
-            val = entry.get(str_field)
-            if not isinstance(val, str) or not val.strip():
-                raise ValueError(f"Arena '{arena_key}' missing non-empty '{str_field}'")
-        if ".." in entry["lvlFile"] or "/" in entry["lvlFile"] or "\\" in entry["lvlFile"]:
-            raise ValueError(f"Arena '{arena_key}' invalid lvlFile '{entry['lvlFile']}'")
+        # Verify combat_logger listens to core EventBus hooks cleanly
+        with open(os.path.join(lua_mods_root, "combat_logger", "init.lua"), "r", encoding="utf-8") as f:
+            logger_src = f.read()
+        for hook_name in ("combat.nextTurn", "combat.beginTurn", "combat.endTurn"):
+            self.assertIn(f'"{hook_name}"', logger_src)
 
-        width = entry.get("width")
-        height = entry.get("height")
-        if not isinstance(width, int) or not isinstance(height, int) or width < 6 or height < 6:
-            raise ValueError(f"Arena '{arena_key}' invalid dimensions {width!r}x{height!r}")
+        # Verify difficulty_rework_demo and custom_class_chronomancer expose opt-in APIs
+        with open(os.path.join(lua_mods_root, "custom_class_chronomancer", "init.lua"), "r", encoding="utf-8") as f:
+            chrono_src = f.read()
+        self.assertIn('mew.api.register("chronomancer_class", api)', chrono_src)
+        self.assertRegex(chrono_src, r"function\s+api\.activate\s*\(")
 
-        if entry.get("symmetric") is not True or entry.get("symmetryAxis") != "vertical":
-            raise ValueError(f"Arena '{arena_key}' must declare symmetric=true and symmetryAxis='vertical'")
+        with open(os.path.join(lua_mods_root, "difficulty_rework_demo", "init.lua"), "r", encoding="utf-8") as f:
+            diff_src = f.read()
+        self.assertIn('mew.api.register("difficulty_rework", api)', diff_src)
+        self.assertRegex(diff_src, r"function\s+api\.enable\s*\(")
 
-        def parse_coord_list(field: str, min_len: int) -> list[tuple[int, int]]:
-            raw = entry.get(field)
-            if not isinstance(raw, list) or len(raw) < min_len:
-                raise ValueError(f"Arena '{arena_key}' field '{field}' must be a list of >= {min_len} [x, y] pairs")
-            coords: list[tuple[int, int]] = []
-            seen: set[tuple[int, int]] = set()
-            for pair in raw:
-                if (
-                    not isinstance(pair, list)
-                    or len(pair) != 2
-                    or not isinstance(pair[0], int)
-                    or not isinstance(pair[1], int)
-                    or isinstance(pair[0], bool)
-                    or isinstance(pair[1], bool)
-                ):
-                    raise ValueError(f"Arena '{arena_key}' invalid coordinate {pair!r} in '{field}'")
-                pt = (pair[0], pair[1])
-                if not (1 <= pt[0] <= width - 2 and 1 <= pt[1] <= height - 2):
-                    raise ValueError(
-                        f"Arena '{arena_key}' coordinate {pt} in '{field}' outside safe interior "
-                        f"[1..{width - 2}]x[1..{height - 2}]"
-                    )
-                if pt in seen:
-                    raise ValueError(f"Arena '{arena_key}' duplicate coordinate {pt} in '{field}'")
-                seen.add(pt)
-                coords.append(pt)
-            return coords
-
-        p1_spawns = parse_coord_list("p1Spawns", min_len=4)
-        p2_spawns = parse_coord_list("p2Spawns", min_len=4)
-        cover_tiles = parse_coord_list("coverTiles", min_len=0)
-
-        if len(p1_spawns) != len(p2_spawns):
-            raise ValueError(f"Arena '{arena_key}' p1Spawns count ({len(p1_spawns)}) != p2Spawns ({len(p2_spawns)})")
-
-        # Verify P1 sits on left half, P2 sits on right half, and every slot i mirrors X across vertical axis
-        for idx, (p1, p2) in enumerate(zip(p1_spawns, p2_spawns)):
-            expected_p2 = (width - 1 - p1[0], p1[1])
-            if p2 != expected_p2:
-                raise ValueError(
-                    f"Arena '{arena_key}' spawn slot #{idx} not vertically symmetric: "
-                    f"P1={p1} -> expected P2={expected_p2}, got {p2}"
-                )
-            if p1[0] * 2 >= width - 1:
-                raise ValueError(f"Arena '{arena_key}' P1 spawn {p1} must lie on left half of {width}x{height} board")
-
-        cover_set = set(cover_tiles)
-        for cx, cy in cover_tiles:
-            mirror_cover = (width - 1 - cx, cy)
-            if mirror_cover not in cover_set:
-                raise ValueError(
-                    f"Arena '{arena_key}' coverTile {(cx, cy)} missing mirrored coverTile {mirror_cover}"
-                )
-
-        overlap_p1_p2 = set(p1_spawns) & set(p2_spawns)
-        if overlap_p1_p2:
-            raise ValueError(f"Arena '{arena_key}' p1Spawns and p2Spawns overlap at {sorted(overlap_p1_p2)}")
-        overlap_cover = (set(p1_spawns) | set(p2_spawns)) & cover_set
-        if overlap_cover:
-            raise ValueError(f"Arena '{arena_key}' spawns overlap coverTiles at {sorted(overlap_cover)}")
-
-        if lvl_blobs is not None:
-            lvl_name = entry["lvlFile"]
-            if lvl_name not in lvl_blobs:
-                raise ValueError(f"Arena '{arena_key}' references missing .lvl file '{lvl_name}'")
-            parsed_lvl = parse_and_validate_lvl_bytes(
-                lvl_blobs[lvl_name],
-                label=lvl_name,
-                require_vertical_symmetry=True,
-            )
-            if (parsed_lvl["width"], parsed_lvl["height"]) != (width, height):
-                raise ValueError(
-                    f"Arena '{arena_key}' dimensions {width}x{height} != {lvl_name} "
-                    f"{parsed_lvl['width']}x{parsed_lvl['height']}"
-                )
-
-            base_grid = parsed_lvl["layers"][0]
-            for sx, sy in p1_spawns + p2_spawns:
-                if base_grid[sy][sx] == WATER_TILE_ID:
-                    raise ValueError(f"Arena '{arena_key}' spawn {(sx, sy)} lands on sunken WaterTile in {lvl_name}")
-
-            lvl_player_spawns = {(sx, sy) for sx, sy, sid, _w in parsed_lvl["spawns"] if sid == PLAYER_SPAWN_ID}
-            expected_player_spawns = set(p1_spawns) | set(p2_spawns)
-            if lvl_player_spawns != expected_player_spawns:
-                raise ValueError(
-                    f"Arena '{arena_key}' PlayerSpawn mismatch vs {lvl_name}: "
-                    f"json={sorted(expected_player_spawns)} lvl={sorted(lvl_player_spawns)}"
-                )
-
-            expected_cover_id = COVER_OBJECT_SPAWN_IDS.get(entry["coverObject"])
-            lvl_cover_spawns = {(sx, sy): sid for sx, sy, sid, _w in parsed_lvl["spawns"] if sid != PLAYER_SPAWN_ID}
-            if set(lvl_cover_spawns.keys()) != cover_set:
-                raise ValueError(
-                    f"Arena '{arena_key}' coverTiles mismatch vs {lvl_name}: "
-                    f"json={sorted(cover_set)} lvl={sorted(lvl_cover_spawns.keys())}"
-                )
-            if expected_cover_id is not None:
-                for pt, sid in lvl_cover_spawns.items():
-                    if sid != expected_cover_id:
-                        raise ValueError(
-                            f"Arena '{arena_key}' cover spawn at {pt} has id {sid}, "
-                            f"expected {expected_cover_id} ({entry['coverObject']})"
-                        )
-
-    return manifest
-
-
-class TestPhase6LuaRulesetsAndSymmetricArenas(unittest.TestCase):
-    def test_hotseat_vs_rules_phase6_exports_telemetry_and_backwards_compat(self) -> None:
-        path = os.path.join(REPO_ROOT, "mod", "lua_mods", "hotseat_vs_rules", "init.lua")
-        self.assertTrue(os.path.isfile(path), f"Missing {path}")
-        with open(path, "rb") as fb:
-            raw = fb.read()
-        self.assertNotIn(b"\r\n", raw, "hotseat_vs_rules/init.lua must preserve LF line endings")
-
-        src = raw.decode("utf-8")
-        validate_lua_syntax_balance(src, label="mod/lua_mods/hotseat_vs_rules/init.lua")
-
-        self.assertIn('mew.api.get("vs_roster")', src)
-        self.assertIn('mod.registerApi("hotseat_vs", api)', src)
-
-        # Required backwards-compatible + VS API functions and aliases
-        required_functions = (
-            "getState",
-            "listArenas",
-            "getArena",
-            "setArena",
-            "prepareAutoDraft",
-            "clearArena",
-            "spawnTeam",
-            "spawnDraftedTeams",
-            "startMatch",
-            "startHotseat",
-            "startNetHost",
-            "startNetClient",
-            "rematch",
-            "stop",
-            "broadcastSnapshot",
-            "handleSnapshot",
-            "encodeDecision",
-            "applyPortableAction",
-            "checkWinner",
-        )
-        for fn_name in required_functions:
-            self.assertRegex(
-                src,
-                rf"function\s+api\.{fn_name}\s*\(",
-                f"hotseat_vs_rules missing required function api.{fn_name}",
-            )
-
-        required_aliases = (
-            r"api\.status\s*=\s*api\.getState",
-            r"api\.launchArena\s*=\s*api\.startMatch",
-            r"api\.joinNetHost\s*=\s*api\.startNetClient",
-        )
-        for alias_pat in required_aliases:
-            self.assertRegex(src, alias_pat, f"hotseat_vs_rules missing required alias matching {alias_pat}")
-
-        # Arena presets + snapshot healing + portable action injection contracts
-        for preset in REQUIRED_ARENA_PRESETS:
-            self.assertIn(f'"{preset}"', src)
-        for token in (
-            "mew.vs.listArenas",
-            "mew.vs.setArena",
-            "mew.vs.startMatch",
-            "mew.sync.encodeSnapshot",
-            "mew.sync.captureSnapshot",
-            "mew.sync.diffSnapshot",
-            "mew.sync.applyHostSnapshot",
-            "mew.sync.injectPortableAction",
-            '"VS_SNAPSHOT"',
-            '"VS_SYNC_HASH"',
-        ):
-            self.assertIn(token, src, f"hotseat_vs_rules missing VS integration token {token}")
-
-        # Rich telemetry fields in state / getState() and combat/VS event subscriptions
-        for telemetry_key in (
-            "arena",
-            "roundsCompleted",
-            "damageEvents",
-            "kos",
-            "desyncRecoveries",
-            "winnerTeam",
-            "rematchCount",
-        ):
-            self.assertRegex(
-                src,
-                rf"\b{telemetry_key}\s*=",
-                f"hotseat_vs_rules missing telemetry field '{telemetry_key}'",
-            )
-
-        for hook_ev in ("combat.receiveDamage", "combat.characterDie", "vs.matchEnded", "vs.matchStarted"):
-            self.assertIn(f'"{hook_ev}"', src, f"hotseat_vs_rules missing hook listener for '{hook_ev}'")
-
-    def test_tournament_arena_phase6_rotation_summary_and_rematch(self) -> None:
-        path = os.path.join(REPO_ROOT, "mod", "lua_mods", "tournament_arena", "init.lua")
-        self.assertTrue(os.path.isfile(path), f"Missing {path}")
-        with open(path, "rb") as fb:
-            raw = fb.read()
-        self.assertNotIn(b"\r\n", raw, "tournament_arena/init.lua must preserve LF line endings")
-
-        src = raw.decode("utf-8")
-        validate_lua_syntax_balance(src, label="mod/lua_mods/tournament_arena/init.lua")
-
-        self.assertIn('mew.api.get("vs_roster")', src)
-        self.assertIn('mew.api.register("tournament_arena", api)', src)
-        self.assertIn("Outside active combat", src)
-
-        required_functions = (
-            "getArenaPool",
-            "getArenaForRound",
-            "draftTeams",
-            "create1v1Draft",
-            "createBracket",
-            "startMatch",
-            "rematchCurrent",
-            "getMatchSummary",
-            "recordResult",
-            "checkWinner",
-            "bracketSummary",
-            "getLog",
-            "status",
-            "stop",
-        )
-        for fn_name in required_functions:
-            self.assertRegex(
-                src,
-                rf"function\s+api\.{fn_name}\s*\(",
-                f"tournament_arena missing required function api.{fn_name}",
-            )
-
-        # Verify canonical round rotation order open_pit -> four_pillars -> twin_bridges + bracket.arenaPool
-        pool_match = re.search(
-            r'DEFAULT_ARENA_POOL\s*=\s*\{\s*"open_pit"\s*,\s*"four_pillars"\s*,\s*"twin_bridges"\s*\}',
-            src,
-        )
-        self.assertIsNotNone(pool_match, "tournament_arena must define DEFAULT_ARENA_POOL rotation order")
-        self.assertRegex(src, r"\barenaPool\s*=\s*arenaPool\b")
-        self.assertIn("mew.vs.startMatch", src)
-
-    def test_real_mod_arenas_manifest_and_binary_lvl_files_symmetric(self) -> None:
-        arenas_dir = os.path.join(REPO_ROOT, "mod", "arenas")
-        manifest_path = os.path.join(arenas_dir, "arenas.json")
-        self.assertTrue(os.path.isdir(arenas_dir), f"Missing directory: {arenas_dir}")
-        self.assertTrue(os.path.isfile(manifest_path), f"Missing manifest: {manifest_path}")
-
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-
-        lvl_blobs: dict[str, bytes] = {}
-        for fn in sorted(os.listdir(arenas_dir)):
-            if fn.lower().endswith(".lvl"):
-                full = os.path.join(arenas_dir, fn)
-                with open(full, "rb") as fb:
-                    lvl_blobs[fn] = fb.read()
-
-        self.assertGreaterEqual(len(lvl_blobs), 3, f"Expected >= 3 .lvl files in {arenas_dir}")
-        for preset in REQUIRED_ARENA_PRESETS:
-            self.assertIn(f"{preset}.lvl", lvl_blobs)
-
-        validated = validate_arenas_manifest(manifest, lvl_blobs=lvl_blobs)
-        self.assertEqual(validated["defaultArena"], "open_pit")
-
-    def test_synthetic_lvl_and_arena_symmetry_negative_cases(self) -> None:
+    def test_synthetic_lvl_resource_format_positive_and_negative_cases(self) -> None:
         good_lvl = build_synthetic_lvl_bytes(
             width=10,
             height=10,
@@ -564,69 +290,19 @@ class TestPhase6LuaRulesetsAndSymmetricArenas(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-zero EOF footer"):
             parse_and_validate_lvl_bytes(bad_footer, label="bad_footer.lvl")
 
-        # 3. Asymmetric tile grid (water at (2, 4) but grass at mirror (7, 4))
+        # 3. Asymmetric tile grid
         asym_tiles = [[2 for _ in range(10)] for _ in range(10)]
         asym_tiles[4][2] = WATER_TILE_ID
         bad_tile_lvl = build_synthetic_lvl_bytes(tiles=asym_tiles)
         with self.assertRaisesRegex(ValueError, "tile asymmetry"):
             parse_and_validate_lvl_bytes(bad_tile_lvl, label="asym_tiles.lvl")
 
-        # 4. Asymmetric spawn placement (cover prop at (3, 4) without mirror at (6, 4))
+        # 4. Asymmetric spawn placement
         bad_spawn_lvl = build_synthetic_lvl_bytes(
             spawns=[(1, 3, 1, 0), (8, 3, 1, 0), (3, 4, 5000, 0)]
         )
         with self.assertRaisesRegex(ValueError, "spawn asymmetry"):
             parse_and_validate_lvl_bytes(bad_spawn_lvl, label="asym_spawn.lvl")
-
-        # 5. Negative arenas.json schema & mirror/overlap violations
-        base_manifest = {
-            "version": 1,
-            "format": "modthemew.arenas.v1",
-            "defaultArena": "open_pit",
-            "arenas": {
-                name: {
-                    "id": name,
-                    "name": name,
-                    "lvlFile": f"{name}.lvl",
-                    "width": 10,
-                    "height": 10,
-                    "symmetric": True,
-                    "symmetryAxis": "vertical",
-                    "coverObject": "StaticTallA",
-                    "description": "Synthetic symmetric fixture",
-                    "p1Spawns": [[1, 2], [1, 7], [2, 4], [2, 5]],
-                    "p2Spawns": [[8, 2], [8, 7], [7, 4], [7, 5]],
-                    "coverTiles": [[3, 3], [6, 3]],
-                }
-                for name in REQUIRED_ARENA_PRESETS
-            },
-        }
-        validate_arenas_manifest(base_manifest, lvl_blobs=None)
-
-        # Broken P2 mirror X coordinate
-        bad_mirror = copy.deepcopy(base_manifest)
-        bad_mirror["arenas"]["open_pit"]["p2Spawns"][0] = [7, 2]
-        with self.assertRaisesRegex(ValueError, "not vertically symmetric"):
-            validate_arenas_manifest(bad_mirror, lvl_blobs=None)
-
-        # Unmirrored cover tile
-        bad_cover = copy.deepcopy(base_manifest)
-        bad_cover["arenas"]["four_pillars"]["coverTiles"] = [[3, 3]]
-        with self.assertRaisesRegex(ValueError, "missing mirrored coverTile"):
-            validate_arenas_manifest(bad_cover, lvl_blobs=None)
-
-        # Spawn overlapping cover tile
-        bad_overlap = copy.deepcopy(base_manifest)
-        bad_overlap["arenas"]["twin_bridges"]["coverTiles"] = [[1, 2], [8, 2]]
-        with self.assertRaisesRegex(ValueError, "spawns overlap coverTiles"):
-            validate_arenas_manifest(bad_overlap, lvl_blobs=None)
-
-        # Out-of-interior-bounds spawn on outer border x=0
-        bad_bounds = copy.deepcopy(base_manifest)
-        bad_bounds["arenas"]["open_pit"]["p1Spawns"][0] = [0, 2]
-        bad_bounds["arenas"]["open_pit"]["p2Spawns"][0] = [9, 2]
-        with self.assertRaisesRegex(ValueError, "outside safe interior"):
-            validate_arenas_manifest(bad_bounds, lvl_blobs=None)
 
 
 if __name__ == "__main__":

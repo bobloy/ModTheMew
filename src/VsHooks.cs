@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MoonSharp.Interpreter;
@@ -7,17 +6,15 @@ using MoonSharp.Interpreter;
 namespace ModTheMew;
 
 /// <summary>
-/// Self-healing combat, determinism, and VS-mode hooks installed on functions located by
-/// GameResolver (demangled-name anchors + multi-version AOB byte signatures).
+/// Self-healing core combat, main-thread tick, and UI automation hooks installed on functions
+/// located by GameResolver (demangled-name anchors + multi-version AOB byte signatures).
 ///
-/// EventBus hooks exposed to Lua mods:
-///   combat.nextTurn         — TurnControl::NextTurn (instant fighter cache + board/RNG hashes)
+/// EventBus hooks exposed to Lua mods and ABI v3 plugins:
+///   combat.nextTurn         — TurnControl::NextTurn (instant fighter cache refresh)
 ///   combat.beginTurn        — Character::BeginTurn (cancellable)
 ///   combat.endTurn          — Character::EndTurn (cancellable)
 ///   combat.abilityTrigger   — Ability::trigger (cancellable; TurnAction fields mutable)
 ///   combat.enqueueAction    — TurnControl::QueueAction for kind > 1 (cancellable via ActionKind=0)
-///   combat.requestAction    — PlayerBrain::OnRequestAction (lock/inject opponent turns + capture local)
-///   combat.slotDynamicValue — Ability::ComputeX (wraps TLS+0x178 RNG isolation)
 /// </summary>
 public static unsafe class VsHooks
 {
@@ -38,9 +35,6 @@ public static unsafe class VsHooks
     private static nint _abilityTrigOrig;
     private static nint _enqueueActionOrig;
     private static nint _nextTurnOrig;
-    private static nint _playerReqOrig;
-    private static nint _slotDynOrig;
-    private static nint _updateDecisionOrig;
     private static nint _levelUpdateOrig;
     private static nint _buttonSetupOrig;
     private static nint _buttonUpdateOrig;
@@ -51,81 +45,33 @@ public static unsafe class VsHooks
     private static int _enqueueCount;
     private static int _canceledCount;
     private static int _nextTurnCount;
-    private static int _playerDecidedCount;
-    private static int _slotDynCount;
-    private static volatile bool _seenLevelTick;
 
-    private static readonly ConcurrentQueue<Action> _mainThreadQueue = new();
-    private static readonly ConcurrentQueue<Action> _nextFrameQueue = new();
-    private static readonly ConcurrentQueue<Action> _afterNextFrameQueue = new();
-    private static int _pumpingMainThread;
-    private static long _levelTickSeq;
+    public static bool HasMainThreadTick => CoreThread.HasMainThreadTick;
+    public static long LevelTickSeq => CoreThread.LevelTickSeq;
 
-    public static bool HasMainThreadTick => _seenLevelTick;
-    public static long LevelTickSeq => System.Threading.Volatile.Read(ref _levelTickSeq);
-
-    public static void EnqueueMainThread(Action work)
-    {
-        if (work != null) _mainThreadQueue.Enqueue(work);
-    }
+    public static void EnqueueMainThread(Action work) => CoreThread.EnqueueMainThread(work);
 
     /// <summary>
     /// Schedule <paramref name="work"/> to execute after 2 full `Level::update` ticks so Mewgenics's own
     /// end-of-frame `Scene::FlushDeletedComponents()` finishes freeing and unlinking destroyed entities first.
     /// </summary>
-    public static void EnqueueAfterFlush(Action work)
-    {
-        if (work != null) _nextFrameQueue.Enqueue(work);
-    }
+    public static void EnqueueAfterFlush(Action work) => CoreThread.EnqueueAfterFlush(work);
 
     public static bool RunOnMainThreadSync(Action work, int timeoutMs = 4000)
-    {
-        using var done = new System.Threading.ManualResetEventSlim(false);
-        Exception? caught = null;
-        _mainThreadQueue.Enqueue(() =>
-        {
-            try { work(); }
-            catch (Exception ex) { caught = ex; }
-            finally { done.Set(); }
-        });
-        if (!done.Wait(timeoutMs)) return false;
-        if (caught != null) throw caught;
-        return true;
-    }
+        => CoreThread.RunOnMainThreadSync(work, timeoutMs);
 
     private static void PumpMainThread()
     {
-        if (System.Threading.Interlocked.CompareExchange(ref _pumpingMainThread, 1, 0) != 0)
-            return;
-        try
-        {
-            _seenLevelTick = true;
-            ModSdkExtensions.PumpMainThreadTick();
-            int ran = 0;
-            while (ran < 16 && _mainThreadQueue.TryDequeue(out var work))
-            {
-                ran++;
-                try { work(); }
-                catch (Exception ex) { ModTheMewCore.Log($"[MainThread] Task error: {ex.Message}"); }
-            }
-            VsTransport.Poll();
-            if (SteamP2pTransport.ActiveBackend == "steam_p2p")
-            {
-                var pkts = SteamP2pTransport.PollPackets();
-                for (int i = 0; i < pkts.Count; i++)
-                    LuaEngine.DispatchP2pPacket(pkts[i]);
-            }
-        }
-        finally
-        {
-            System.Threading.Interlocked.Exchange(ref _pumpingMainThread, 0);
-        }
+        CoreThread.PumpMainThread();
     }
 
+    private static void SyncCountsToCore()
+        => CoreCombatUtil.UpdateTurnCounts(_beginCount, _endCount, _abilityCount, _enqueueCount, _canceledCount);
+
     /// <summary>Name of the character whose BeginTurn fired most recently.</summary>
-    public static string ActiveTurnTaker { get; private set; } = "";
-    public static nint ActiveTurnCharPtr { get; private set; }
-    public static bool ActiveIsPlayer { get; private set; }
+    public static string ActiveTurnTaker => CoreCombatUtil.ActiveTurnTaker;
+    public static nint ActiveTurnCharPtr => CoreCombatUtil.ActiveTurnCharPtr;
+    public static bool ActiveIsPlayer => CoreCombatUtil.ActiveIsPlayer;
 
     public static (int begin, int end, int ability, int enqueue, int canceled) GetCounts()
         => (_beginCount, _endCount, _abilityCount, _enqueueCount, _canceledCount);
@@ -133,7 +79,7 @@ public static unsafe class VsHooks
     public static void Install()
     {
         ModTheMewCore.Log("");
-        ModTheMewCore.Log("=== VsHooks: installing self-healing combat & sync hooks ===");
+        ModTheMewCore.Log("=== CoreCombatHooks: installing self-healing combat & UI hooks ===");
 
         HookResolved("BeginTurn",
             (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&BeginTurnDetour, out _beginTurnOrig);
@@ -145,12 +91,6 @@ public static unsafe class VsHooks
             (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&EnqueueActionDetour, out _enqueueActionOrig);
         HookResolved("TurnControlNextTurn",
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&NextTurnDetour, out _nextTurnOrig);
-        HookResolved("PlayerBrainRequestAction",
-            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&PlayerRequestActionDetour, out _playerReqOrig);
-        HookResolved("SlotUpdateDynamicValue",
-            (nint)(delegate* unmanaged[Cdecl]<nint, void>)&SlotDynamicValueDetour, out _slotDynOrig);
-        HookResolved("BrainUpdateDecision",
-            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&UpdateDecisionDetour, out _updateDecisionOrig);
         HookResolved("LevelUpdate",
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&LevelUpdateDetour, out _levelUpdateOrig);
         HookResolved("ButtonSetup",
@@ -158,7 +98,7 @@ public static unsafe class VsHooks
         HookResolved("ButtonUpdate",
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&ButtonUpdateDetour, out _buttonUpdateOrig);
 
-        ModTheMewCore.Log("=== VsHooks: ready ===");
+        ModTheMewCore.Log("=== CoreCombatHooks: ready ===");
     }
 
     private static void HookResolved(string key, nint detour, out nint original)
@@ -167,19 +107,19 @@ public static unsafe class VsHooks
         var fn = GameResolver.Get(key);
         if (fn == null || !fn.Ok)
         {
-            ModTheMewCore.Log($"  [VS] {key} not resolved — hook skipped");
+            ModTheMewCore.Log($"  [CoreHook] {key} not resolved — hook skipped");
             return;
         }
         try
         {
-            // All 11 VsHooks targets are verified RIP14:SAFE (zero RIP-relative ops or short branches in first 14+ bytes),
+            // All 8 core hook targets are verified RIP14:SAFE (zero RIP-relative ops or short branches in first 14+ bytes),
             // so HookPreferChain chains cooperatively via Mewjector MJ_InstallHook when present and falls back to MinHook.
-            original = Hooker.HookPreferChain(fn.Addr, ModTheMewCore.GameBase, detour, 50, out string backend);
-            ModTheMewCore.Log($"  [VS] {key,-26} hooked @ RVA 0x{fn.Rva:X} ({fn.Method}, {backend})");
+            Hooker.HookPreferChain(fn.Addr, ModTheMewCore.GameBase, detour, 50, out original, out string backend);
+            ModTheMewCore.Log($"  [CoreHook] {key,-26} hooked @ RVA 0x{fn.Rva:X} ({fn.Method}, {backend})");
         }
         catch (Exception ex)
         {
-            ModTheMewCore.Log($"  [VS] {key} hook FAILED: {ex.Message}");
+            ModTheMewCore.Log($"  [CoreHook] {key} hook FAILED: {ex.Message}");
         }
     }
 
@@ -188,34 +128,8 @@ public static unsafe class VsHooks
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void LevelUpdateDetour(nint thisLevel)
     {
-        System.Threading.Interlocked.Increment(ref _levelTickSeq);
-
-        // Promote 2-frame post-flush callbacks: _afterNextFrameQueue -> _mainThreadQueue, then _nextFrameQueue -> _afterNextFrameQueue
-        while (_afterNextFrameQueue.TryDequeue(out var ready))
-            _mainThreadQueue.Enqueue(ready);
-        while (_nextFrameQueue.TryDequeue(out var staged))
-            _afterNextFrameQueue.Enqueue(staged);
-
-        PumpMainThread();
+        CoreThread.OnLevelUpdateTick();
         ((delegate* unmanaged[Cdecl]<nint, void>)_levelUpdateOrig)(thisLevel);
-
-        // In ModTheMew VS Battle arenas (when AutoEndBattleOnWin is off), keep Level::update from
-        // silently flipping `level->won` (+0x1A8) or `level->lost` (+0x1AA) — e.g. on an empty arena
-        // or whenever vanilla wave_cleared() finishes after spawn animations — which otherwise causes
-        // `TurnControl::update` @ 0x8E2B1A to abort permanently.
-        if (thisLevel != 0 &&
-            (InGameMenu.IsInVsBattle || VsArena.CurrentMatch.Active) &&
-            !VsArena.AutoEndBattleOnWin &&
-            ModTheMewCore.IsReadablePub(thisLevel + 0x1A0, 0x10))
-        {
-            *(double*)(thisLevel + 0x1A0) = 0.0; // end_timer
-            *(byte*)(thisLevel + 0x1A8) = 0;     // won
-            *(byte*)(thisLevel + 0x1A9) = 0;     // signal_win
-            *(byte*)(thisLevel + 0x1AA) = 0;     // lost
-            *(byte*)(thisLevel + 0x1AB) = 1;     // prevent_loss
-            *(byte*)(thisLevel + 0x1AC) = 1;     // permanent_prevent_loss
-            *(byte*)(thisLevel + 0x1AE) = 0;     // did_combatendstuff
-        }
     }
 
     // ── Button::Setup & Button::update (zero-mouse UI + cross-screen tick) ─
@@ -230,30 +144,23 @@ public static unsafe class VsHooks
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void ButtonUpdateDetour(nint thisBtn)
     {
-        InGameMenu.TryCaptureDirectorFromComponent(thisBtn);
-        PumpMainThread();
+        CoreThread.TryCaptureDirectorFromComponent(thisBtn);
+        CoreThread.PumpMainThread();
         ((delegate* unmanaged[Cdecl]<nint, void>)_buttonUpdateOrig)(thisBtn);
         UiAutomation.OnButtonUpdate(thisBtn);
     }
 
-    // ── TurnControl::NextTurn (instant fighter cache + turn checksums) ─
+    // ── TurnControl::NextTurn (instant fighter cache refresh) ────────
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void NextTurnDetour(nint turnControl)
     {
-        if (VsArena.TryHaltNextTurn(turnControl))
-        {
-            HudBridge.RefreshStatus();
-            return;
-        }
-
         _nextTurnCount++;
         int cached = CombatHooks.RefreshFromTurnControl(turnControl, verbose: _nextTurnCount == 1);
-        ulong boardHash = SyncEngine.ComputeBoardHash(out int unitCount);
-        string rngHex = SyncEngine.ComputeRngHashHex();
+        int unitCount = CombatHooks.GetCachedFighterCount();
 
         if (_nextTurnCount <= 20 || _nextTurnCount % 20 == 0)
-            ModTheMewCore.Log($"[VS.NextTurn] #{_nextTurnCount} TC=0x{turnControl:X} entities={cached} combatants={unitCount} board={boardHash:X16} rng={rngHex}");
+            ModTheMewCore.Log($"[Combat.NextTurn] #{_nextTurnCount} TC=0x{turnControl:X} entities={cached} combatants={unitCount}");
 
         bool canceled = LuaEngine.DispatchHookPrefix("combat.nextTurn", ctx =>
         {
@@ -261,13 +168,12 @@ public static unsafe class VsHooks
             ctx["turnControlPtr"] = $"0x{turnControl:X}";
             ctx["entityCount"] = cached;
             ctx["combatantCount"] = unitCount;
-            ctx["boardHash"] = $"{boardHash:X16}";
-            ctx["rngHash"] = rngHex;
         }, out Table? hookCtx);
 
         if (canceled)
         {
             _canceledCount++;
+            SyncCountsToCore();
             return;
         }
 
@@ -282,24 +188,16 @@ public static unsafe class VsHooks
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void BeginTurnDetour(nint thisChar, int turnKind)
     {
-        if (VsArena.ShouldHaltTurns)
-        {
-            VsArena.TryHaltNextTurn(CombatHooks.LastTurnControl);
-            HudBridge.RefreshStatus();
-            return;
-        }
-
         _beginCount++;
         CombatHooks.RegisterLiveCharacter(thisChar);
 
         string name = ReadName(thisChar, out bool isPlayer, out int hp, out int maxHp);
-        int faction = SyncEngine.GetFaction(thisChar);
-        ActiveTurnTaker = name;
-        ActiveTurnCharPtr = thisChar;
-        ActiveIsPlayer = isPlayer;
+        int faction = CoreCombatUtil.GetFaction(thisChar);
+        CoreCombatUtil.SetActiveTurn(name, thisChar, isPlayer);
+        SyncCountsToCore();
 
         if (_beginCount <= 60 || _beginCount % 20 == 0)
-            ModTheMewCore.Log($"[VS.BeginTurn] #{_beginCount} {(isPlayer ? "CAT" : "ENEMY")} \"{name}\" " +
+            ModTheMewCore.Log($"[Combat.BeginTurn] #{_beginCount} {(isPlayer ? "CAT" : "ENEMY")} \"{name}\" " +
                 $"HP={hp}/{maxHp} faction={faction} kind={turnKind}");
 
         bool canceled = LuaEngine.DispatchHookPrefix("combat.beginTurn", ctx =>
@@ -311,7 +209,6 @@ public static unsafe class VsHooks
             ctx["faction"] = faction;
             ctx["turnKind"] = turnKind;
             ctx["charPtr"] = $"0x{thisChar:X}";
-            ctx["rngHash"] = SyncEngine.ComputeRngHashHex();
         }, out Table? hookCtx);
 
         try { LuaEngine.FireEvent("onBeginTurn", name, isPlayer, turnKind); } catch { }
@@ -319,7 +216,8 @@ public static unsafe class VsHooks
         if (canceled)
         {
             _canceledCount++;
-            ModTheMewCore.Log($"[VS.BeginTurn] CANCELED by Lua prefix hook for \"{name}\"");
+            SyncCountsToCore();
+            ModTheMewCore.Log($"[Combat.BeginTurn] CANCELED by Lua prefix hook for \"{name}\"");
             return;
         }
 
@@ -332,13 +230,14 @@ public static unsafe class VsHooks
     private static void EndTurnDetour(nint thisChar)
     {
         _endCount++;
+        SyncCountsToCore();
         CombatHooks.RegisterLiveCharacter(thisChar);
 
         string name = ReadName(thisChar, out bool isPlayer, out _, out _);
-        int faction = SyncEngine.GetFaction(thisChar);
+        int faction = CoreCombatUtil.GetFaction(thisChar);
 
         if (_endCount <= 60 || _endCount % 20 == 0)
-            ModTheMewCore.Log($"[VS.EndTurn] #{_endCount} \"{name}\"");
+            ModTheMewCore.Log($"[Combat.EndTurn] #{_endCount} \"{name}\"");
 
         bool canceled = LuaEngine.DispatchHookPrefix("combat.endTurn", ctx =>
         {
@@ -353,7 +252,8 @@ public static unsafe class VsHooks
         if (canceled)
         {
             _canceledCount++;
-            ModTheMewCore.Log($"[VS.EndTurn] CANCELED by Lua prefix hook for \"{name}\"");
+            SyncCountsToCore();
+            ModTheMewCore.Log($"[Combat.EndTurn] CANCELED by Lua prefix hook for \"{name}\"");
             return;
         }
 
@@ -367,6 +267,7 @@ public static unsafe class VsHooks
     private static void AbilityTriggerDetour(nint thisAbility, nint turnAction)
     {
         _abilityCount++;
+        SyncCountsToCore();
         var ta = ReadTurnAction(turnAction);
         string actor = ta.SourceName.Length > 0 ? ta.SourceName : ActiveTurnTaker;
 
@@ -384,6 +285,7 @@ public static unsafe class VsHooks
         if (canceled)
         {
             _canceledCount++;
+            SyncCountsToCore();
             ModTheMewCore.Log($"[VS.Ability] CANCELED by Lua prefix hook (actor=\"{actor}\" kind={ta.Kind})");
             return;
         }
@@ -402,6 +304,7 @@ public static unsafe class VsHooks
         if (ta.Kind > 1)
         {
             _enqueueCount++;
+            SyncCountsToCore();
             string actor = ta.SourceName.Length > 0 ? ta.SourceName : ActiveTurnTaker;
 
             if (_enqueueCount <= 60 || _enqueueCount % 25 == 0)
@@ -418,6 +321,7 @@ public static unsafe class VsHooks
             if (canceled)
             {
                 _canceledCount++;
+                SyncCountsToCore();
                 ModTheMewCore.Log($"[VS.Enqueue] CANCELED by Lua prefix hook (actor=\"{actor}\" kind={ta.Kind} tile=({ta.TileX},{ta.TileY}))");
                 if (turnAction != 0 && ModTheMewCore.IsReadablePub(turnAction, 4))
                     *(int*)(turnAction + TA_KIND) = 0;
@@ -433,159 +337,7 @@ public static unsafe class VsHooks
         return ((delegate* unmanaged[Cdecl]<nint, nint, nint>)_enqueueActionOrig)(queue, turnAction);
     }
 
-    // ── PlayerBrain::OnRequestAction (turn lock + remote action inject) ─
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static nint PlayerRequestActionDetour(nint brain, nint outTurnAction)
-    {
-        if (outTurnAction != 0 && VsArena.ShouldHaltTurns)
-        {
-            WriteTurnActionWait(outTurnAction);
-            return outTurnAction;
-        }
-
-        nint actorPtr = (brain != 0 && ModTheMewCore.IsReadablePub(brain + SyncEngine.BRAIN_CHAR, 8))
-            ? *(nint*)(brain + SyncEngine.BRAIN_CHAR) : 0;
-        string actorName = actorPtr != 0 ? ReadName(actorPtr, out _, out _, out _) : ActiveTurnTaker;
-
-        // 1. If a remote/Lua-scripted TurnAction is queued for this actor, inject it directly!
-        if (outTurnAction != 0 && SyncEngine.TryDequeueInjectedAction(actorPtr, actorName, out var inj) && inj != null)
-        {
-            WriteInjectedTurnAction(outTurnAction, inj);
-            if (inj.Kind == 3 && (inj.OrientX != 0 || inj.OrientY != 0) && actorPtr != 0)
-                SyncEngine.SetFacing(actorPtr, inj.OrientX, inj.OrientY);
-            ModTheMewCore.Log($"[VS.ReqAction] INJECTED action for \"{actorName}\" kind={inj.Kind} tile=({inj.TileX},{inj.TileY})");
-            return outTurnAction;
-        }
-
-        // 2. If this character is turn-locked (waiting on peer/other player), suppress local input
-        if (outTurnAction != 0 && SyncEngine.IsControlLocked(actorPtr, actorName))
-        {
-            WriteTurnActionWait(outTurnAction);
-            return outTurnAction;
-        }
-
-        // 3. Prefix hook (only allocated when Lua has subscribers to keep 60 FPS polling zero-cost)
-        if (EventBus.HasSubscribers("combat.requestAction", postfix: false))
-        {
-            bool canceled = LuaEngine.DispatchHookPrefix("combat.requestAction", ctx =>
-            {
-                ctx["actor"] = actorName;
-                ctx["charPtr"] = $"0x{actorPtr:X}";
-                ctx["brainPtr"] = $"0x{brain:X}";
-                ctx["faction"] = SyncEngine.GetFaction(actorPtr);
-            }, out _);
-
-            if (canceled && outTurnAction != 0)
-            {
-                WriteTurnActionWait(outTurnAction);
-                return outTurnAction;
-            }
-        }
-
-        nint ret = ((delegate* unmanaged[Cdecl]<nint, nint, nint>)_playerReqOrig)(brain, outTurnAction);
-
-        // 4. Postfix fires ONLY when the player commits a real action (kind > 1: Ability=2, EndTurn=3/4)
-        var decided = ReadTurnAction(ret);
-        if (decided.Kind > 1)
-        {
-            _playerDecidedCount++;
-            int fx = 0, fy = 0;
-            SyncEngine.TryGetFacing(actorPtr, out fx, out fy);
-
-            if (EventBus.HasSubscribers("combat.requestAction", postfix: true))
-            {
-                LuaEngine.DispatchHookPostfixFresh("combat.requestAction", ctx =>
-                {
-                    PopulateTurnActionContext(ctx, actorName, decided, decided.AbilityPtr, ret);
-                    ctx["charPtr"] = $"0x{actorPtr:X}";
-                    ctx["facingX"] = fx;
-                    ctx["facingY"] = fy;
-                    ctx["rngHash"] = SyncEngine.ComputeRngHashHex();
-                });
-            }
-        }
-
-        return ret;
-    }
-
-    // ── SlotUpdateDynamicValue (Ability::ComputeX — TLS+0x178 RNG guard) ─
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static void SlotDynamicValueDetour(nint thisAbility)
-    {
-        _slotDynCount++;
-        bool iso = SyncEngine.RngIsolationEnabled;
-        ulong r0 = 0, r1 = 0, r2 = 0, r3 = 0;
-        bool hadRng = iso && SyncEngine.TryReadRng(out r0, out r1, out r2, out r3);
-
-        bool canceled = false;
-        Table? hookCtx = null;
-        if (EventBus.HasSubscribers("combat.slotDynamicValue", postfix: false) ||
-            EventBus.HasSubscribers("combat.slotDynamicValue", postfix: true))
-        {
-            canceled = LuaEngine.DispatchHookPrefix("combat.slotDynamicValue", ctx =>
-            {
-                ctx["abilityPtr"] = $"0x{thisAbility:X}";
-                ctx["rngIsolated"] = iso;
-                ctx["callCount"] = _slotDynCount;
-            }, out hookCtx);
-        }
-
-        if (!canceled)
-            ((delegate* unmanaged[Cdecl]<nint, void>)_slotDynOrig)(thisAbility);
-
-        bool restored = false;
-        if (hadRng && SyncEngine.TryReadRng(out ulong a0, out ulong a1, out ulong a2, out ulong a3))
-        {
-            if (a0 != r0 || a1 != r1 || a2 != r2 || a3 != r3)
-            {
-                SyncEngine.TryWriteRng(r0, r1, r2, r3);
-                SyncEngine.NoteRngRestored();
-                restored = true;
-            }
-        }
-
-        if (hookCtx != null)
-        {
-            hookCtx["rngRestored"] = restored;
-            LuaEngine.DispatchHookPostfix("combat.slotDynamicValue", hookCtx);
-        }
-    }
-
-    // ── Brain::UpdateDecision (Character+0x388 aim-preview facing guard) ─
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static nint UpdateDecisionDetour(nint brain, nint outTurnAction)
-    {
-        SyncEngine.PreviewFacingBegin(brain);
-        nint ret = ((delegate* unmanaged[Cdecl]<nint, nint, nint>)_updateDecisionOrig)(brain, outTurnAction);
-        SyncEngine.PreviewFacingEnd();
-        return ret;
-    }
-
     // ── TurnAction helpers ───────────────────────────────────────────
-
-    private static void WriteTurnActionWait(nint outTurnAction)
-    {
-        if (!ModTheMewCore.IsReadablePub(outTurnAction, TA_SIZE)) return;
-        NativeMemory.Clear((void*)outTurnAction, TA_SIZE);
-        *(int*)(outTurnAction + TA_KIND) = 1; // Wait/Thinking (no decision yet)
-    }
-
-    private static void WriteInjectedTurnAction(nint outTurnAction, SyncEngine.InjectedAction inj)
-    {
-        if (!ModTheMewCore.IsReadablePub(outTurnAction, TA_SIZE)) return;
-        NativeMemory.Clear((void*)outTurnAction, TA_SIZE);
-        *(int*)(outTurnAction + TA_KIND) = inj.Kind;
-        *(nint*)(outTurnAction + TA_ABILITY) = inj.AbilityPtr;
-        *(int*)(outTurnAction + TA_TILE_X) = inj.TileX;
-        *(int*)(outTurnAction + TA_TILE_Y) = inj.TileY;
-        *(int*)(outTurnAction + TA_ORIENT_X) = inj.Kind == 3 ? 0 : inj.OrientX;
-        *(int*)(outTurnAction + TA_ORIENT_Y) = inj.Kind == 3 ? 0 : inj.OrientY;
-        *(byte*)(outTurnAction + TA_NO_COST) = (byte)(inj.NoCost ? 1 : 0);
-        *(byte*)(outTurnAction + TA_INTENTIONAL) = 1;
-    }
 
     private struct TurnActionData
     {

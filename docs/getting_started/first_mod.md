@@ -65,7 +65,7 @@ The ModTheMew release archive includes full EmmyLua type definitions at [`docs/l
 
 Every packaged mod runs in its own isolated scope (see [Mod Lifecycle & Storage](../modding_api.md)), with two built-in globals always available:
 
-- **`mew`**: Engine APIs (`mew.combat`, `mew.hooks`, `mew.house`, `mew.ui`, `mew.timers`, `mew.input`, `mew.classes`, `mew.net`, and more).
+- **`mew`**: Engine APIs (`mew.combat`, `mew.hooks`, `mew.house`, `mew.ui`, `mew.timers`, `mew.input`, `mew.classes`, `mew.gon`, and more).
 - **`mod`**: Helpers scoped to your mod:
   - Metadata: `mod.id`, `mod.title`, `mod.version`, `mod.author`, `mod.dir`
   - Logging and includes: `mod.log(msg)` (prefixes with `[Mod:<id>]`) and `mod.include("helpers.lua")`

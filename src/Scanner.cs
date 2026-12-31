@@ -500,6 +500,170 @@ public static unsafe class Scanner
         return 0;
     }
 
+    // ── MSVC x64 RTTI Component TypeID Resolution ────────────────────
+
+    /// <summary>
+    /// Resolve a `glaiel::Component` subclass's build-specific numeric TypeID at runtime
+    /// directly from MSVC x64 RTTI without hardcoded IDs or RVAs:
+    ///   1. Locate null-terminated mangled TypeDescriptor name (e.g. `.?AVHouse@glaiel@@`)
+    ///      in `.data` (`TypeDescriptor` starts 0x10 bytes before the name string).
+    ///   2. Scan `.rdata` for primary `RTTICompleteObjectLocator` (`sig=1, offset=0,
+    ///      cdOffset=0, pTypeDescriptor=tdRva, pSelf=colRva`).
+    ///   3. Scan `.rdata` for the relocated `COL*` pointer immediately preceding the class
+    ///      vtable (`vtable[-1]`), then inspect `vtable[1]` (`Component::GetTypeId()`),
+    ///      which compiles to `B8 &lt;imm32&gt; C3` (`mov eax, typeId; ret`).
+    /// </summary>
+    public static bool TryResolveComponentTypeId(nint moduleBase, string rttiMangledName, out int typeId, out string detail)
+    {
+        typeId = 0;
+        if (moduleBase == 0 || string.IsNullOrEmpty(rttiMangledName))
+        {
+            detail = "invalid input";
+            return false;
+        }
+
+        var dataSec = FindSection(moduleBase, ".data");
+        var rdataSec = FindSection(moduleBase, ".rdata");
+        var textSec = FindSection(moduleBase, ".text");
+        if (dataSec == null || rdataSec == null || textSec == null)
+        {
+            detail = "missing PE section (.data/.rdata/.text)";
+            return false;
+        }
+
+        var data = dataSec.Value;
+        var rdata = rdataSec.Value;
+        var text = textSec.Value;
+
+        byte[] needle = System.Text.Encoding.ASCII.GetBytes(rttiMangledName);
+        int patLen = needle.Length;
+        if (patLen == 0 || data.Size < 0x10 + patLen + 1 || rdata.Size < 24)
+        {
+            detail = "section too small";
+            return false;
+        }
+
+        byte* dataPtr = (byte*)data.Address;
+        byte* rdataPtr = (byte*)rdata.Address;
+        nint rdataEnd = rdata.Address + rdata.Size;
+        nint textEnd = text.Address + text.Size;
+        int rdataRva = ToRva(rdata.Address, moduleBase);
+
+        // Step 1: Locate exact null-terminated TypeDescriptor in .data
+        int tdRva = -1;
+        int dataLimit = data.Size - patLen - 1;
+        for (int i = 0x10; i <= dataLimit; i++)
+        {
+            if (dataPtr[i] != needle[0] || dataPtr[i + patLen] != 0) continue;
+
+            bool match = true;
+            for (int j = 1; j < patLen; j++)
+            {
+                if (dataPtr[i + j] != needle[j])
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (!match) continue;
+
+            nint tdAddr = data.Address + i - 0x10;
+            if (((long)tdAddr & 7) != 0) continue;
+
+            // Sanity-check TypeDescriptor.pVFTable points into .rdata (type_info::vftable)
+            nint pVfTable = *(nint*)tdAddr;
+            if (pVfTable < rdata.Address || pVfTable >= rdataEnd) continue;
+
+            tdRva = ToRva(tdAddr, moduleBase);
+            break;
+        }
+
+        if (tdRva < 0)
+        {
+            detail = "TypeDescriptor not found in .data";
+            return false;
+        }
+
+        // Step 2 & 3: Find primary RTTICompleteObjectLocator -> vtable[-1] -> vtable[1] (`B8 imm32 C3`)
+        int foundTypeId = -1;
+        int matchCount = 0;
+        int colLimit = rdata.Size - 24;
+        int vrefLimit = rdata.Size - 24;
+
+        for (int off = 0; off <= colLimit; off += 4)
+        {
+            if (*(int*)(rdataPtr + off + 12) != tdRva) continue;
+            if (*(uint*)(rdataPtr + off) != 1) continue;       // signature == COL_SIG_REV1 (x64)
+            if (*(uint*)(rdataPtr + off + 4) != 0) continue;   // offset == 0 (primary vtable)
+            if (*(uint*)(rdataPtr + off + 8) != 0) continue;   // cdOffset == 0
+
+            int colRva = rdataRva + off;
+            if (*(int*)(rdataPtr + off + 20) != colRva) continue; // pSelf == colRva
+
+            int pClassDesc = *(int*)(rdataPtr + off + 16);
+            if (pClassDesc < rdataRva || pClassDesc >= rdataRva + rdata.Size) continue;
+
+            nint colAddr = moduleBase + colRva;
+            for (int voff = 0; voff <= vrefLimit; voff += 8)
+            {
+                if (*(nint*)(rdataPtr + voff) != colAddr) continue;
+
+                // vtable starts at voff + 8; virtual slot 1 (GetTypeId) is at voff + 16
+                nint slot1 = *(nint*)(rdataPtr + voff + 16);
+                if (slot1 < text.Address || slot1 + 6 > textEnd) continue;
+
+                byte* code = (byte*)slot1;
+                // Follow single relative jmp thunk if present
+                if (code[0] == 0xE9 && slot1 + 5 <= textEnd)
+                {
+                    int rel = *(int*)(code + 1);
+                    nint thunkTarget = slot1 + 5 + rel;
+                    if (thunkTarget < text.Address || thunkTarget + 6 > textEnd) continue;
+                    code = (byte*)thunkTarget;
+                }
+
+                int candidate;
+                if (code[0] == 0xB8 && code[5] == 0xC3)
+                {
+                    candidate = *(int*)(code + 1);
+                }
+                else if (code[0] == 0x33 && code[1] == 0xC0 && code[2] == 0xC3)
+                {
+                    candidate = 0;
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (matchCount == 0)
+                {
+                    foundTypeId = candidate;
+                    matchCount = 1;
+                }
+                else if (candidate != foundTypeId)
+                {
+                    detail = $"ambiguous RTTI TypeID ({foundTypeId} vs {candidate})";
+                    return false;
+                }
+                else
+                {
+                    matchCount++;
+                }
+            }
+        }
+
+        if (matchCount == 0 || foundTypeId < 0)
+        {
+            detail = $"no vtable[1] GetTypeId stub for tdRva=0x{tdRva:X}";
+            return false;
+        }
+
+        typeId = foundTypeId;
+        detail = $"RTTI tdRva=0x{tdRva:X}";
+        return true;
+    }
+
     // ── Utility ──────────────────────────────────────────────────────
 
     /// <summary>Compute RVA from absolute address.</summary>

@@ -43,8 +43,8 @@ local HP_PCT_PER_TIER = 20
 local SHIELD_PER_TIER = 2
 
 mod.postfix("combat.spawnCharacter", function(ctx)
-    -- Leave VS Arena matches untouched
-    if mew.vs.state().active then return end
+    -- Leave companion ModTheMew-MP VS Arena matches untouched when installed
+    if mew.vs and mew.vs.state and mew.vs.state().active then return end
 
     local ptr = ctx.spawnedPtr
     if not ptr or ptr == "" or ptr == "0x0" then return end
@@ -217,7 +217,7 @@ end)
 
 ## Related Reference Pages
 
-- [Combat, VS, Sync & RNG API](../api/combat.md)
+- [Combat API](../api/combat.md)
 - [House, Cattery & Campaign API](../api/house_and_campaign.md)
 - [UI, Audio, VFX, Timers & Input API](../api/ui_audio_input.md)
 - [EventBus Hook Reference](../api/events.md)

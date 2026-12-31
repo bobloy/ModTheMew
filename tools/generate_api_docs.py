@@ -446,24 +446,13 @@ mod.postfix("combat.spawnCharacter", function(ctx)
 end)
 ```""",
     "mew.combat.spawnRetiredCat": """!!! warning "Main-Thread Execution"
-    Leave `immediate` unset (or `false`) when calling from hotkeys, timers, or network handlers so the spawn queues safely on the battle main thread and emits [`combat.catSpawned`](events.md#event-combat-catspawned). Pass `immediate = true` only when already inside a synchronous combat hook.""",
+    Leave `immediate` unset (or `false`) when calling from hotkeys, timers, or background callbacks so the spawn queues safely on the battle main thread and emits [`combat.catSpawned`](events.md#event-combat-catspawned). Pass `immediate = true` only when already inside a synchronous combat hook.""",
     "mew.combat.spawnUnit": """```lua
 local ok, ptrOrErr = mew.combat.spawnUnit("BigRat", 5, 4, 2)
 if not ok then
     mod.log("Spawn failed: " .. ptrOrErr)
 end
 ```""",
-    "mew.vs.startMatch": """```lua
-local retired = mew.cats.retired()
-if #retired >= 2 then
-    local ok, total = mew.vs.startMatch({ retired[1].id }, { retired[2].id }, "hotseat", "four_pillars")
-    mod.log("VS match started: " .. tostring(ok) .. " (" .. tostring(total) .. " cats)")
-end
-```""",
-    "mew.sync.injectPortableAction": """!!! note "Cross-Machine Determinism"
-    `MTMA` v1 packets carry zero raw pointers and verify payloads with CRC32. Prefer `injectPortableAction` over low-level `injectAction` for online VS and Co-op sync.""",
-    "mew.sync.applyHostSnapshot": """!!! warning "Authoritative Host State Only"
-    Call `applyHostSnapshot` only with an `MTMB` v1 snapshot captured on the host; it overwrites local unit HP, shields, tiles, facings, and combat RNG words on the main thread.""",
     "mew.classes.register": """```lua
 local ok, entry = mew.classes.register({
     id = "Chronomancer",
@@ -521,23 +510,6 @@ end)
 mew.timers.after(1500, function()
     mew.ui.toast("1.5 seconds elapsed on frame #" .. tostring(mew.timers.frameCount()))
 end)
-```""",
-    "mew.net.matchmaker.createRoom": """```lua
-local code = mew.net.matchmaker.createRoom("vs_1v1", "open_pit", "HostCat", 2, true)
-if code ~= "" then
-    mew.ui.lobbySetRoomCode(code)
-    mew.ui.toast("Share Room Code: " .. code)
-end
-```""",
-    "mew.net.gauntlet.startRun": """```lua
-local run, raw = mew.net.gauntlet.startRun({
-    challengerName = "Mittens",
-    tier = "standard",
-    stageCount = 5,
-})
-if run and run.runId then
-    mod.log("Started Prestige Gauntlet run " .. run.runId)
-end
 ```""",
     "mod.prefix": """```lua
 mod.prefix("combat.receiveDamage", function(ctx)
@@ -790,19 +762,12 @@ PAGE_STRUCTS: dict[str, list[str]] = {
         "MewVec2i",
         "MewBoardSize",
         "MewCombatFighter",
+        "MewPassiveInfo",
         "MewCharacterInspection",
         "MewComponentInspection",
         "MewCatDataInspection",
         "MewImmediateSpawnResult",
         "MewCombatHookCounts",
-        "MewVsHookCounts",
-        "MewVsMatchState",
-        "MewArenaLayoutResult",
-        "MewBoardUnitSyncState",
-        "MewBoardSnapshot",
-        "MewBoardDiff",
-        "MewBoardCorrectionResult",
-        "MewPortableAction",
     ],
     "classes_and_gon.md": [
         "MewClassScanResult",
@@ -814,19 +779,26 @@ PAGE_STRUCTS: dict[str, list[str]] = {
     "house_and_campaign.md": [
         "MewHouseState",
         "MewHouseCatInfo",
+        "MewInventoryItem",
+        "MewInventoryState",
+        "MewShopItem",
+        "MewShopState",
+        "MewLevelUpOption",
+        "MewLevelUpState",
         "MewSaveCat",
         "MewLiveCat",
+        "MewCatVoice",
+        "MewCatFlagsOptions",
+        "MewCatBreedingOptions",
     ],
     "ui_audio_input.md": [
+        "MewOverlayPanelSpec",
+        "MewOverlayWidgetSpec",
         "MewCustomButtonInfo",
         "MewHotkeyInfo",
         "MewUiButton",
-        "MewMenuState",
         "MewAudioStatus",
         "MewCapturedError",
-    ],
-    "multiplayer.md": [
-        "MewParsedCatBlob",
     ],
     "core_and_mods.md": [
         "MewModContext",
@@ -834,6 +806,7 @@ PAGE_STRUCTS: dict[str, list[str]] = {
         "MewHookSubscriptionInfo",
         "MewNativeHookInfo",
         "MewResolvedTarget",
+        "MewResolverTypeIds",
     ],
 }
 
@@ -876,16 +849,16 @@ Complete Lua API reference for ModTheMew, generated directly from `docs/lua_type
 
 <div class="doc-card-title">EventBus Hooks</div>
 
-Priority-ordered `prefix` and `postfix` hooks across combat, spawning, shops, level-ups, house days, UI, and networking.
+Priority-ordered `prefix` and `postfix` hooks across combat, spawning, shops, level-ups, house days, UI, text, and audio.
 
 [Browse {len(events)} Events →](events.md)
 
 </div>
 <div class="doc-card" markdown="1">
 
-<div class="doc-card-title">Combat, VS, Sync &amp; RNG</div>
+<div class="doc-card-title">Combat API</div>
 
-Live unit queries, HP, mana, and shield mutators, statuses, passives, abilities, board spawning, VS arenas, sync snapshots, and combat RNG.
+Live unit queries, HP, mana, and shield mutators, statuses, passives, abilities, board spawning, positioning, and combat speed.
 
 [Browse Combat API →](combat.md)
 
@@ -903,7 +876,7 @@ Declarative custom classes, class-scoped hooks for vanilla or external `.gon` cl
 
 <div class="doc-card-title">House, Cattery &amp; Campaign</div>
 
-Live House gold, food, collars, breeding flags (`setNoBreed`), read-only `.sav` cat queries, House-guarded Prestige boosts, and campaign clocks.
+Live House gold, food, collars, breeding flags, adventure inventory, shops, level-up drafting, live cat voice and stat mutators, read-only `.sav` queries, and campaign progression.
 
 [Browse House &amp; Campaign API →](house_and_campaign.md)
 
@@ -912,18 +885,9 @@ Live House gold, food, collars, breeding flags (`setNoBreed`), read-only `.sav` 
 
 <div class="doc-card-title">UI, Audio, VFX, Timers &amp; Input</div>
 
-Native menu buttons, timed toasts, Yes/No prompts, F8 HUD, F9 VS Lobby, main-thread timers, hotkeys, localization, radio, and SFX.
+Native menu buttons, timed toasts, Yes/No prompts, F8 Console HUD, main-thread timers, hotkeys, localization, radio, and SFX.
 
 [Browse UI &amp; Input API →](ui_audio_input.md)
-
-</div>
-<div class="doc-card" markdown="1">
-
-<div class="doc-card-title">Multiplayer &amp; Matchmaker</div>
-
-Framed TCP transport, Steamworks P2P fallback, HTTPS/WSS matchmaker rooms, spectators, shared-HP raids, tournaments, and Prestige Gauntlet.
-
-[Browse Multiplayer API →](multiplayer.md)
 
 </div>
 <div class="doc-card" markdown="1">
@@ -944,6 +908,15 @@ Ready-to-run Lua patterns for difficulty reworks, custom classes, shop discounts
 [Browse Recipes →](recipes.md)
 
 </div>
+<div class="doc-card" markdown="1">
+
+<div class="doc-card-title">Native C-ABI v3 Plugins &amp; ModTheMew-MP</div>
+
+Extend ModTheMew with native C, C++, or C# plugins via `modthemew_api.h` v3, including the companion `ModTheMew-MP` multiplayer plugin.
+
+[Read Native Plugin Guide →](../guides/multiplayer_dev.md)
+
+</div>
 </div>
 
 ## Namespace Quick Index
@@ -952,45 +925,43 @@ Ready-to-run Lua patterns for difficulty reworks, custom classes, shop discounts
 
 | Namespace | Summary |
 |---|---|
-| [`mew.combat`](combat.md#mew-combat) | Query live combatants and modify HP, stats, shields, mana, statuses, passives, abilities, and spawns. |
-| [`mew.vs`](combat.md#mew-vs) | Run retired-cat VS matches, arena presets, Human P2 or AI control, and clean victory handling. |
-| [`mew.sync`](combat.md#mew-sync) | Compute deterministic board hashes, manage turn locks, and sync portable actions or host snapshots. |
-| [`mew.rng`](combat.md#mew-rng) | Read, seed, hash, and isolate the combat random number generator. |
+| [`mew.combat`](combat.md#mew-combat) | Query live combatants, passives, auras, and board geometry; modify HP, stats, shields, mana, statuses, abilities, and spawns. |
 | [`mew.classes`](classes_and_gon.md#mew-classes) | Scan loaded classes, validate remote cats, register Lua classes, and attach class-scoped hooks. |
 | [`mew.gon`](classes_and_gon.md#mew-gon) | Append or patch GON data at runtime and inspect live decoded GON trees. |
 | [`mew.assets`](classes_and_gon.md#mew-assets) | Register runtime SWF overrides and `v1.2` <code>"file.swf&#124;ID"</code> asset extensions. |
 | [`mew.house`](house_and_campaign.md#mew-house) | Read and edit House gold, food, collars, cattery breeding flags, and day progression. |
+| [`mew.inventory`](house_and_campaign.md#mew-inventory) | Inspect adventure inventory buckets (`backpack`, `storage`, `trash`, `butchstorage` on `v1.2+`, `equipped`) and modify adventure coins, food, and boxes. |
+| [`mew.shop`](house_and_campaign.md#mew-shop) | Inspect open shops and adjust item costs, stock, stealing rules, advantage, and pick counts. |
+| [`mew.levelup`](house_and_campaign.md#mew-levelup) | Inspect open level-up screens, adjust rerolls and stat multipliers, and toggle option full heals. |
 | [`mew.cats`](house_and_campaign.md#mew-cats) | Query cats and raw cat blobs from the active `.sav` file without modifying it. |
-| [`mew.liveCats`](house_and_campaign.md#mew-livecats) | Inspect live in-memory cats and apply House-only Prestige boosts with automatic save backups. |
-| [`mew.world`](house_and_campaign.md#mew-world) | Read campaign day, act, chapter, difficulty, encounter type, and uptime clocks. |
-| [`mew.game`](house_and_campaign.md#mew-game) | Read save-level key-value campaign properties. |
-| [`mew.ui`](ui_audio_input.md#mew-ui) | Add menu buttons, show toasts and prompts, and control the F8 HUD and F9 VS Lobby. |
+| [`mew.liveCats`](house_and_campaign.md#mew-livecats) | Query and edit live in-memory cats (voices, stats, classes, spells, passives, flags, breeding) and apply House-only Prestige boosts. |
+| [`mew.world`](house_and_campaign.md#mew-world) | Read and adjust campaign day, act difficulties, event bonuses, party IDs, chapter, phase, and uptime clocks. |
+| [`mew.game`](house_and_campaign.md#mew-game) | Read save-level key-value campaign properties and live adventure inventory summary. |
+| [`mew.ui`](ui_audio_input.md#mew-ui) | Add menu buttons, show in-game toasts and prompts, check overlay availability, and control the F8 Console HUD and Script Editor. |
+| [`mew.ui.swf`](ui_audio_input.md#mew-ui-swf) | Render native Flash/SWF player panels, `YesNoPrompt` modals, toasts, custom `.swf` clips, and `DynamicTextBox` labels inside Mewgenics's own renderer. |
+| [`mew.ui.panel`](ui_audio_input.md#mew-ui-panel) | Create, update, toggle, and handle interactions on retained JSON panels (native SWF by default for player UI, or Dear ImGui via `"renderer": "imgui"`). |
 | [`mew.ui.mewui`](ui_audio_input.md#mew-ui-mewui) | Optional bridge for Flash widgets when `mew_ui_api.dll` is installed. |
-| [`mew.menu`](ui_audio_input.md#mew-menu) | Enter and exit save-isolated VS Battle Arenas from Title Screen, House, and Pause Menu. |
 | [`mew.timers`](ui_audio_input.md#mew-timers) | Schedule one-shot, repeating, or next-frame callbacks on the main game thread. |
 | [`mew.input`](ui_audio_input.md#mew-input) | Bind global hotkeys, poll held keys, and send synthetic window clicks or keystrokes. |
 | [`mew.text`](ui_audio_input.md#mew-text) | Query the active language and register runtime localization string overrides. |
 | [`mew.audio`](ui_audio_input.md#mew-audio) | Skip in-game radio songs, load SFX sets, and trigger sound effects. |
 | [`mew.vfx`](ui_audio_input.md#mew-vfx) | Adjust combat animation speed, show banners, and clear temporary visual effects. |
-| [`mew.net`](multiplayer.md#mew-net) | Host or join framed TCP sessions, send typed messages, and exchange cat blobs. |
-| [`mew.net.p2p`](multiplayer.md#mew-net-p2p) | Create and join Steamworks P2P lobbies with automatic TCP fallback. |
-| [`mew.net.matchmaker`](multiplayer.md#mew-net-matchmaker) | Queue for Quick Match, share 4-character room codes, spectate rooms, and relay messages over HTTPS/WSS. |
-| [`mew.net.raids`](multiplayer.md#mew-net-raids) | Create, join, and report damage to shared-HP raid boss events. |
-| [`mew.net.tournaments`](multiplayer.md#mew-net-tournaments) | Create seeded tournament brackets, open spectator rooms, and report match results. |
-| [`mew.net.gauntlet`](multiplayer.md#mew-net-gauntlet) | Upload retired-cat defender squads and play 5-stage Prestige Gauntlet runs. |
 | [`mod`](core_and_mods.md#mod) | Per-mod isolated context: `mod.log`, `mod.include`, `mod.prefix`, `mod.postfix`, and `mod.registerApi`. |
 | [`mod.config` / `mod.storage`](core_and_mods.md#mod-store) | Persistent per-mod JSON configuration and isolated save storage. |
 | [`mew.hooks`](core_and_mods.md#mew-hooks) | Subscribe to events globally, emit custom events, and inspect registered hooks. |
 | [`mew.mods`](core_and_mods.md#mew-mods) | Inspect loaded Lua mods, count native plugins, and trigger hot-reload. |
 | [`mew.api`](core_and_mods.md#mew-api) | Register and look up shared cross-mod Lua APIs. |
 | [`mew.json`](core_and_mods.md#mew-json) | Encode and decode JSON. |
-| [`mew.resolver`](core_and_mods.md#mew-resolver) | Look up game function addresses for native plugins and diagnostics. |
+| [`mew.resolver`](core_and_mods.md#mew-resolver) | Look up self-healing game function addresses, detect Mewgenics `v1.2+`, and query runtime RTTI Component TypeIDs. |
 | [`mew.ctrl`](core_and_mods.md#mew-ctrl) | Run debug console commands, progression shortcuts, and replay macros. |
 | [`mew.scanner`](core_and_mods.md#mew-scanner) | Locate exact ASCII string addresses in the game binary. |
 | [`mew.events`](core_and_mods.md#mew-events) | Legacy untyped callback registry kept for backward compatibility. |
 | [`mew.*`](core_and_mods.md#mew) | Root logging, direct console execution, and low-level memory helpers. |
 
 </div>
+
+!!! note "Multiplayer Extension (`ModTheMew-MP`)"
+    Multiplayer APIs (VS arenas, symmetric map presets, F9 lobby controls, deterministic RNG/BoardSync, matchmaker relay, raids, tournaments, and Prestige Gauntlet) are provided by the separate companion plugin **`ModTheMew-MP`** built on ModTheMew's C-ABI v3 host. See [Native C-ABI v3 Plugins & ModTheMew-MP](../guides/multiplayer_dev.md).
 
 ## Developer Guides
 
@@ -999,8 +970,8 @@ Looking for end-to-end walkthroughs before diving into individual symbols?
 - [Your First Lua Mod](../getting_started/first_mod.md): Folder layout, `mod.json`, hot-reload, and `mod.config` / `mod.storage`.
 - [Events & Hooks](../guides/event_bus.md): Priority bands, canceling actions, mutating payloads, and `ctx.isPreview` safety.
 - [Gameplay & Difficulty Reworks](../guides/gameplay_reworks.md): Enemy swapping, stat scaling, shop pricing, BreedControl, and menu buttons.
-- [Custom Classes & GON Data](../guides/custom_classes.md): Declarative classes, hooking external `.gon` classes, and matchmaking validation.
-- [Multiplayer, Raids, Tournaments & Gauntlet](../guides/multiplayer_dev.md): Transports, deterministic sync, and third-party Co-op mod sync.
+- [Custom Classes & GON Data](../guides/custom_classes.md): Declarative classes, hooking external `.gon` classes, and compatibility validation.
+- [Native C-ABI v3 Plugins & ModTheMew-MP](../guides/multiplayer_dev.md): Writing C/C++/C# plugins on `modthemew_api.h` v3 and how `ModTheMew-MP` extends ModTheMew.
 """
 
 
@@ -1036,6 +1007,9 @@ end)""",
             "combat.requestAction",
             "combat.slotDynamicValue",
             "combat.fightEnd",
+            "combat.battleEnd",
+            "combat.waveCleared",
+            "combat.catsDead",
         ],
     ),
     (
@@ -1089,6 +1063,7 @@ end)""",
 end)""",
         [
             "adventureBox.placeCat",
+            "adventure.removeCat",
             "adventureBox.depart",
             "map.enterNode",
             "shop.open",
@@ -1101,6 +1076,7 @@ end)""",
             "worldEvent.doResult",
             "worldEvent.chooseOption",
             "inventory.itemAdded",
+            "save.open",
             "save.beforeSave",
             "save.afterSave",
             "save.afterLoad",
@@ -1109,7 +1085,7 @@ end)""",
     (
         "House, Cattery & Breeding",
         "cat-house",
-        "Hooks fired at the start and end of House days, when advancing days, when clicking the House Gauntlet button, and during cat mutations.",
+        "Hooks fired at the start and end of House days, when advancing days, during House save/load, and during cat mutations.",
         """mod.postfix("house.beginDay", function(ctx)
     mod.log("Started House Day " .. tostring(ctx.day))
 end)""",
@@ -1117,14 +1093,15 @@ end)""",
             "house.beginDay",
             "house.endDay",
             "house.passDay",
-            "house.gauntletButtonClicked",
+            "house.save",
+            "house.load",
             "cat.mutate",
         ],
     ),
     (
         "UI, Localization, Audio & Popups",
         "cat-ui-audio",
-        "Hooks fired on scene transitions, tooltip layout, toast notifications, language switches, radio track skips, SFX playback, and native popups.",
+        "Hooks fired on scene transitions, combat action menus, tooltip layout, toast notifications, confirmation prompts, language switches, radio track skips, SFX playback, and native popups.",
         """mod.postfix("ui.sceneChanged", function(ctx)
     mod.log("Scene changed: " .. tostring(ctx.prevSceneName) .. " -> " .. tostring(ctx.sceneName))
 end)""",
@@ -1132,6 +1109,9 @@ end)""",
             "ui.sceneChanged",
             "ui.tooltip",
             "ui.toast",
+            "ui.combatMenuShow",
+            "ui.combatMenuHide",
+            "ui.yesNoPrompt",
             "text.languageChanged",
             "audio.nextSong",
             "audio.playSfx",
@@ -1148,25 +1128,6 @@ end)""",
         [
             "classes.registered",
             "classes.missingModDetected",
-        ],
-    ),
-    (
-        "Multiplayer, VS Arena & Network",
-        "cat-multiplayer",
-        "Hooks covering VS Arena match lifecycles, F9 VS Lobby launches, framed TCP/WebSocket messages, and Steam P2P packets.",
-        """mod.postfix("net.message", function(ctx)
-    if ctx.type == "MY_MOD_PING" then
-        mod.log("Ping from " .. tostring(ctx.remote) .. ": " .. tostring(ctx.payload))
-    end
-end)""",
-        [
-            "vs.matchStarted",
-            "vs.matchEnded",
-            "vs.lobby_launch",
-            "net.connected",
-            "net.disconnected",
-            "net.message",
-            "net.p2p",
         ],
     ),
 ]
@@ -1226,22 +1187,20 @@ end)""",
     "combat.corpsePop": EventSpec(("prefix", "postfix"), True, ("playEffects",), "CorpsePopEvent", "Fires when a corpse clears from the battle board."),
     "combat.spawnCharacter": EventSpec(("prefix", "postfix"), True, (), "SpawnCharacterEvent", "Fires whenever a combatant or summon enters the battle board."),
     "combat.fightEnd": EventSpec(("prefix", "postfix"), False, (), "FightEndEvent", "Fires at the conclusion of combat with victory status and final board/RNG hashes."),
-    "vs.matchStarted": EventSpec(("postfix",), False, (), "VsMatchLifecycleEvent", "Emitted after `mew.vs.startMatch` finishes spawning both retired-cat squads."),
-    "vs.matchEnded": EventSpec(("postfix",), False, (), "VsMatchLifecycleEvent", "Emitted when one VS team reaches 0 alive cats and a winner (or draw) is determined."),
-    "vs.lobby_launch": EventSpec(("prefix", "postfix"), True, (), "VsLobbyLaunchEvent", "Emitted when the player clicks Launch inside the F9 VS Lobby window."),
-    "net.connected": EventSpec(("custom",), False, (), "NetConnectionEvent", "Emitted when a TCP peer or WebSocket relay room connects."),
-    "net.disconnected": EventSpec(("custom",), False, (), "NetConnectionEvent", "Emitted when a TCP peer or WebSocket relay room disconnects."),
-    "net.message": EventSpec(("prefix", "postfix"), True, (), "NetMessageEvent", "Emitted for every incoming framed TCP or WebSocket relay application message."),
-    "net.p2p": EventSpec(("custom",), False, (), "NetP2pPacketEvent", "Emitted when a Steamworks P2P or TCP fallback packet arrives via `mew.net.p2p`."),
+    "combat.battleEnd": EventSpec(("prefix", "postfix"), False, ("won",), "BattleEndEvent", "Fires per character during end-of-battle cleanup. Prefix handlers can inspect or adjust `ctx.won`."),
+    "combat.waveCleared": EventSpec(("prefix", "postfix"), True, ("cleared",), "WaveClearedEvent", "Fires when the combat level checks whether the current enemy wave has been cleared. Override `ctx.cleared` in prefix or postfix to alter wave completion."),
+    "combat.catsDead": EventSpec(("prefix", "postfix"), True, ("allDead",), "CatsDeadEvent", "Fires when the combat level checks whether all player cats are dead. Override `ctx.allDead` in prefix or postfix to alter defeat evaluation."),
     "house.passDay": EventSpec(("prefix", "postfix"), True, (), "HousePassDayEvent", "Fires when advancing to the next campaign day from the House."),
     "house.beginDay": EventSpec(("prefix", "postfix"), True, (), "HouseDayEvent", "Fires at the start of each House morning."),
     "house.endDay": EventSpec(("prefix", "postfix"), False, (), "HouseDayEvent", "Fires as the House day concludes."),
-    "house.gauntletButtonClicked": EventSpec(("postfix",), False, (), None, "Emitted when the player clicks the `GAUNTLET / MP` button in the House screen (`ctx.scene == \"House\"`)."),
+    "house.save": EventSpec(("prefix", "postfix"), False, (), "HouseSaveLoadEvent", "Fires when the House serializes its state to the campaign save file."),
+    "house.load": EventSpec(("prefix", "postfix"), False, (), "HouseSaveLoadEvent", "Fires when the House loads its state from the campaign save file."),
     "cat.mutate": EventSpec(("prefix", "postfix"), True, (), "CatMutateEvent", "Fires before and after a cat mutation is applied."),
     "inventory.itemAdded": EventSpec(("prefix", "postfix"), True, (), "InventoryItemAddedEvent", "Fires when an item enters inventory or equips onto a cat."),
     "classes.registered": EventSpec(("custom",), False, (), None, "Emitted after `mew.classes.register` updates the registry (`ctx = { id, contentHash }`)."),
     "classes.missingModDetected": EventSpec(("custom",), False, (), None, "Emitted when `mew.classes.validateCat` or pre-spawn checks detect a remote cat using an uninstalled custom class."),
     "adventureBox.placeCat": EventSpec(("prefix", "postfix"), True, (), "AdventureBoxEvent", "Fires when staging a cat into the adventure departure box."),
+    "adventure.removeCat": EventSpec(("prefix", "postfix"), True, (), "AdventureRemoveCatEvent", "Fires when removing a staged cat from the adventure departure box. Prefix handlers can cancel removal."),
     "adventureBox.depart": EventSpec(("prefix", "postfix"), True, (), "AdventureBoxEvent", "Fires when the adventure party departs the House."),
     "map.enterNode": EventSpec(("prefix", "postfix"), True, (), "MapEnterNodeEvent", "Fires when the party enters an overworld map node."),
     "shop.open": EventSpec(
@@ -1263,12 +1222,16 @@ end)""",
     "worldEvent.setupOptions": EventSpec(("prefix", "postfix"), True, (), "WorldEventSetupOptionsEvent", "Fires when a world event builds its choice list; postfix exposes populated `ctx.options[]`."),
     "worldEvent.doResult": EventSpec(("prefix", "postfix"), True, (), "WorldEventChoiceEvent", "Fires when executing a world event outcome."),
     "worldEvent.chooseOption": EventSpec(("prefix", "postfix"), True, (), "WorldEventChoiceEvent", "Alias hook for world event option selection."),
+    "save.open": EventSpec(("prefix", "postfix"), False, (), "SaveOpenEvent", "Fires when a campaign `.sav` database is opened or created."),
     "save.beforeSave": EventSpec(("prefix",), True, (), "SaveLifecycleEvent", "Fires before campaign data commits to the `.sav` file."),
     "save.afterSave": EventSpec(("postfix",), False, (), "SaveLifecycleEvent", "Fires immediately after campaign data commits cleanly."),
     "save.afterLoad": EventSpec(("postfix",), False, (), "SaveLifecycleEvent", "Fires after a campaign `.sav` file finishes loading."),
     "ui.sceneChanged": EventSpec(("prefix", "postfix"), True, (), "UiSceneChangedEvent", "Fires whenever the active foreground scene changes (`House`, `Battle`, `Map`, etc.)."),
     "ui.tooltip": EventSpec(("prefix", "postfix"), False, (), "UiTooltipEvent", "Fires when a native tooltip box lays out."),
     "ui.toast": EventSpec(("custom",), False, (), None, "Emitted whenever `mew.ui.toast` displays a timed notification banner."),
+    "ui.combatMenuShow": EventSpec(("prefix", "postfix"), False, (), "CombatMenuShowEvent", "Fires when the tactical combat action menu opens for a character."),
+    "ui.combatMenuHide": EventSpec(("prefix", "postfix"), False, (), "CombatMenuHideEvent", "Fires when the tactical combat action menu hides."),
+    "ui.yesNoPrompt": EventSpec(("prefix", "postfix"), False, (), "YesNoPromptEvent", "Fires when an in-game Yes/No confirmation prompt opens."),
     "text.languageChanged": EventSpec(("prefix", "postfix"), False, (), "TextLanguageChangedEvent", "Fires when the active localization language changes."),
     "audio.nextSong": EventSpec(("prefix", "postfix"), True, (), "AudioNextSongEvent", "Fires when the in-game radio advances to the next track."),
     "audio.playSfx": EventSpec(("custom",), False, (), None, "Emitted when `mew.audio.playSfx` is invoked (`ctx = { name }`)."),
@@ -1409,7 +1372,7 @@ def build_recipes_page() -> str:
 
 This cookbook collects ready-to-paste examples for common Mewgenics mods. Drop any snippet into `lua_mods/<your_mod>/init.lua` and save to hot-reload immediately. If you have not created a `mod.json` folder yet, start with [Your First Lua Mod](../getting_started/first_mod.md).
 
-<div class="api-jump-list"><a href="#1-difficulty-ng-rework">1. Difficulty / NG+ Rework</a><a href="#2-custom-class-with-gon-and-class-hooks">2. Custom Class</a><a href="#3-discount-house-shop-items">3. Shop Discounts</a><a href="#4-breedcontrol-cattery-filter">4. BreedControl Filter</a><a href="#5-menu-button-hotkey-timer-and-combat-speed">5. Menu Button, Hotkey &amp; Speed</a><a href="#6-cheat-death-passive">6. Cheat-Death Passive</a></div>
+<div class="api-jump-list"><a href="#1-difficulty-ng-rework">1. Difficulty / NG+ Rework</a><a href="#2-custom-class-with-gon-and-class-hooks">2. Custom Class</a><a href="#3-discount-house-shop-items">3. Shop Discounts</a><a href="#4-breedcontrol-cattery-filter">4. BreedControl Filter</a><a href="#5-menu-button-hotkey-timer-and-combat-speed">5. Menu Button, Hotkey &amp; Speed</a><a href="#6-cheat-death-passive">6. Cheat-Death Passive</a><a href="#7-native-flashswf-ui-panel-and-confirm-dialog">7. Native Flash/SWF UI Panel</a></div>
 
 ## 1. Difficulty / NG+ Rework
 
@@ -1567,6 +1530,51 @@ mod.prefix("combat.characterDie", function(ctx)
     end
 end)
 ```
+
+## 7. Native Flash/SWF UI Panel and Confirm Dialog
+
+Build player-facing panels, input forms, and native `YesNoPrompt` confirmation modals directly inside Mewgenics's Flash/SWF renderer using [`mew.ui.swf.upsertPanel`](ui_audio_input.md#mew-ui-swf-upsertpanel), [`mew.ui.swf.onPanelAction`](ui_audio_input.md#mew-ui-swf-onpanelaction), and [`mew.ui.swf.confirm`](ui_audio_input.md#mew-ui-swf-confirm):
+
+```lua
+local PANEL_ID = "my_mod_control_panel"
+
+mew.ui.swf.onPanelAction(PANEL_ID, function(widgetId, payload)
+    if widgetId == "btn_apply" or payload.submitted then
+        local note = payload.note or ""
+        mew.ui.swf.confirm("Apply note: " .. note .. "?", function()
+            mew.ui.swf.toast("Saved: " .. note, 2500, 2)
+            mew.ui.swf.hidePanel(PANEL_ID)
+        end)
+    elseif widgetId == "btn_close" then
+        mew.ui.swf.hidePanel(PANEL_ID)
+    end
+end)
+
+mew.input.onKey("Ctrl+Shift+U", function()
+    if mew.ui.swf.isPanelVisible(PANEL_ID) then
+        mew.ui.swf.hidePanel(PANEL_ID)
+        return
+    end
+    mew.ui.swf.upsertPanel(PANEL_ID, {
+        title = "Mod Controls",
+        anchor = "bottom_right",
+        theme = "dark",
+        width = 400,
+        closable = true,
+        widgets = {
+            { type = "text", id = "info", label = "Native Flash/SWF panel (no external window)." },
+            { type = "input_text", id = "note", label = "Note", placeholder = "Type a note...", value = "" },
+            {
+                type = "row",
+                children = {
+                    { type = "button", id = "btn_apply", label = "Apply", accent = true },
+                    { type = "button", id = "btn_close", label = "Close" },
+                },
+            },
+        },
+    })
+end)
+```
 """
 
 
@@ -1590,10 +1598,10 @@ def generate_all(
     # ── combat.md ────────────────────────────────────────────────────────────
     seen: set[str] = set()
     pages["combat.md"] = "\n".join([
-        "# Combat, VS Arena, Sync & RNG API\n",
+        "# Combat API\n",
         (
-            "Inspect live combatants, modify HP, stats, resources, statuses, passives, and abilities, spawn units or hazards, "
-            "run symmetric VS Arena matches, and synchronize deterministic multiplayer state across peers. "
+            "Inspect live combatants, modify HP, stats, resources, statuses, passives, and abilities, "
+            "spawn units or hazards onto the battle grid, and adjust combat speed. "
             "See [Gameplay & Difficulty Reworks](../guides/gameplay_reworks.md) and [EventBus Hooks](events.md) for narrative examples.\n"
         ),
         render_namespace(
@@ -1614,18 +1622,18 @@ end)""",
             groups=[
                 (
                     "Queries & Deep Inspection",
-                    "Read live combatants, board dimensions, tile coordinates, facing vectors, spatial queries, and attached components.",
-                    ["all", "count", "players", "enemies", "get", "inspect", "activeFighter", "boardSize", "tile", "facing", "faction", "unitAt", "unitsInRadius", "hookCounts"],
+                    "Read live combatants, board dimensions, round and ambush state, tile coordinates, facing vectors, spatial queries, and attached components.",
+                    ["all", "count", "players", "enemies", "get", "inspect", "activeFighter", "round", "isAmbush", "boardSize", "tile", "facing", "faction", "distance", "unitAt", "unitsInRadius", "unitsInLine", "emptyTilesNear", "hookCounts"],
                 ),
                 (
                     "HP, Stats & Resources",
-                    "Read and write hit points, core attributes, mana, shields, divine shields, movement points, and action points.",
-                    ["setHp", "setMaxHp", "setStat", "recomputeStats", "heal", "damage", "kill", "revive", "mana", "setMana", "maxMana", "setMaxMana", "shield", "setShield", "divineShield", "setDivineShield", "movePoints", "setMovePoints", "actPoints", "setActPoints"],
+                    "Read and write hit points, core attributes, derived combat stats, mana, shields, divine shields, movement points, action points, and elite/champion flags.",
+                    ["setHp", "setMaxHp", "setStat", "recomputeStats", "heal", "damage", "kill", "revive", "mana", "setMana", "maxMana", "setMaxMana", "shield", "setShield", "divineShield", "setDivineShield", "movePoints", "setMovePoints", "actPoints", "setActPoints", "setCritChance", "setInitiative", "setBaseMove", "setManaRegen", "setHpRegen", "setElite", "setChampion"],
                 ),
                 (
-                    "Statuses & Passives",
-                    "Apply, query, or remove battle status effects, per-unit passives, and board-wide global passives.",
-                    ["applyStatus", "removeStatus", "hasStatus", "statusStacks", "addPassive", "removePassive", "addGlobalPassive"],
+                    "Statuses, Passives & Auras",
+                    "Inspect, apply, query, or remove battle status effects, per-unit passives, auras, and board-wide global passives.",
+                    ["passives", "auras", "statuses", "applyStatus", "removeStatus", "hasStatus", "statusStacks", "addPassive", "removePassive", "addGlobalPassive"],
                 ),
                 (
                     "Abilities",
@@ -1634,8 +1642,8 @@ end)""",
                 ),
                 (
                     "Spawning, Positioning & Factions",
-                    "Spawn retired cats, GON units, or tactical tiles onto the battle grid and control placement, facing, and factions.",
-                    ["canSpawn", "spawnRetiredCat", "spawnUnit", "spawnTile", "moveUnit", "setFacing", "setFaction"],
+                    "Spawn retired cats, GON units, combat objects, or tactical tiles onto the battle grid, remove units, and control placement, facing, and factions.",
+                    ["canSpawn", "spawnRetiredCat", "spawnUnit", "spawnObject", "spawnTile", "destroyUnit", "moveUnit", "setFacing", "setFaction"],
                 ),
                 (
                     "Combat Speed",
@@ -1643,71 +1651,6 @@ end)""",
                     ["combatSpeed", "setCombatSpeed"],
                 ),
             ],
-        ),
-        render_namespace(
-            "mew.vs",
-            classes.get("MewVsApi"),
-            "`mew.vs`: Symmetric VS Arena, Human P2, AI Tournaments & Victory",
-            "combat.md",
-            struct_pages,
-            seen,
-            intro="Control retired-cat VS matches, symmetric arena presets, post-KO turn freezing, Human P2 attachment, and AI-vs-AI spectator tournaments without modifying campaign saves.",
-            groups=[
-                (
-                    "Match Lifecycle & State",
-                    "Launch, clear, rematch, inspect, freeze, and cleanly complete VS arena battles.",
-                    ["startMatch", "rematch", "reset", "state", "clearArena", "clear", "isFrozen", "isClearedIdle", "triggerWin", "setPreventLoss"],
-                ),
-                (
-                    "Arenas & Brain Control",
-                    "Manage symmetric arena presets and toggle Human P2, AI tournament control, and auto-end behavior.",
-                    ["listArenas", "setArena", "getArena", "applyArena", "reloadArenas", "setHumanP2", "setTournamentAi", "setAutoEnd"],
-                ),
-                (
-                    "Blob Spawning & Turn Inspection",
-                    "Spawn transferred remote cats, inspect turn takers, locate abilities, and rebuild player action bars.",
-                    ["spawnFromBlob", "refreshAbilityUi", "findAbility", "activeTurnTaker", "activeIsPlayer", "counts"],
-                ),
-            ],
-        ),
-        render_namespace(
-            "mew.sync",
-            classes.get("MewSyncApi"),
-            "`mew.sync`: Deterministic Hashing, Aim Guard, Portable Actions & BoardSync",
-            "combat.md",
-            struct_pages,
-            seen,
-            intro="Keep online VS and Co-op simulations bit-identical across machines with pointer-free FNV-1a board hashes, aim-preview RNG isolation, turn locks, portable `MTMA` action packets, and authoritative `MTMB` host state snapshots.",
-            groups=[
-                (
-                    "Board Hashing & Control Locks",
-                    "Compute pointer-free checksums, guard hover previews from advancing RNG, and lock local input during remote turns.",
-                    ["boardHash", "setAimIsolation", "getAimIsolation", "aimRestoredCount", "setControlLock", "isControlLocked", "resetLocks", "setTurnLock", "getTurnLock"],
-                ),
-                (
-                    "Portable `MTMA` Actions",
-                    "Encode, decode, and inject CRC32-verified pointer-free turn actions across peers.",
-                    ["encodeAction", "decodeAction", "injectPortableAction", "injectAction"],
-                ),
-                (
-                    "Host `MTMB` BoardSync & Test Helpers",
-                    "Capture, compare, and apply authoritative host board and RNG snapshots to recover from desyncs.",
-                    ["captureSnapshot", "encodeSnapshot", "decodeSnapshot", "diffSnapshot", "applyHostSnapshot", "testInjectDrift", "applyTestDamage"],
-                ),
-            ],
-        ),
-        render_namespace(
-            "mew.rng",
-            classes.get("MewRngApi"),
-            "`mew.rng`: Combat Random Number Generator",
-            "combat.md",
-            struct_pages,
-            seen,
-            intro="Inspect, seed, hash, and isolate the combat xoshiro256 RNG so deterministic multiplayer matches stay synchronized.",
-            example_lua="""local words = mew.rng.get()
-if words then
-    mod.log("RNG hash=" .. mew.rng.hash() .. " s0=" .. words[1])
-end""",
         ),
         render_structs(classes, PAGE_STRUCTS["combat.md"], "combat.md", struct_pages, seen),
     ])
@@ -1749,7 +1692,7 @@ end""",
             "classes_and_gon.md",
             struct_pages,
             seen,
-            intro="Append new definitions or patch existing keys inside virtual GON files at runtime, and inspect decoded GON trees directly as Lua tables.",
+            intro="Append new definitions or patch existing keys inside virtual GON files at runtime, and inspect decoded GON trees directly as Lua tables (including `v1.2`'s `butch_quest_config` and `butch_quest_rewards` tables).",
             example_lua="""mew.gon.append("data/abilities/abilities.gon", [[
     SparkBolt {
         name "Spark Bolt"
@@ -1774,10 +1717,11 @@ mew.gon.applyLive()""",
     # ── house_and_campaign.md ────────────────────────────────────────────────
     seen = set()
     pages["house_and_campaign.md"] = "\n".join([
-        "# House, Cattery, Save Cats & Campaign API\n",
+        "# House, Inventory, Shops, Level-Ups, Cats & Campaign API\n",
         (
-            "Read and edit live House resources, inspect breeding traits and toggle `noBreed` flags, query the SQLite `.sav` cat roster safely, "
-            "apply House-guarded Prestige boosts, and read campaign progression state.\n"
+            "Read and edit live House resources, adventure inventory, open shops, level-up drafting screens, "
+            "cattery breeding traits, live in-memory cat attributes and voices, read-only `.sav` cat rosters, "
+            "and campaign progression state.\n"
         ),
         render_namespace(
             "mew.house",
@@ -1798,10 +1742,60 @@ end""",
                 ),
                 (
                     "Cattery & Day Progression",
-                    "Inspect live cattery cats with breeding traits, toggle breeding protection, and advance to the next day.",
+                    "Inspect live cattery cats with breeding traits and voices, toggle breeding protection, and advance to the next day.",
                     ["cats", "setNoBreed", "passDay"],
                 ),
             ],
+        ),
+        render_namespace(
+            "mew.inventory",
+            classes.get("MewInventoryApi"),
+            "`mew.inventory`: Live Adventure Inventory & Supplies",
+            "house_and_campaign.md",
+            struct_pages,
+            seen,
+            intro="Inspect live adventure inventory containers (`backpack`, `storage`, `trash`, `butchstorage` on Mewgenics `v1.2+`, and `equipped`) and read or modify adventure coins, food, and boxes.",
+            example_lua="""if mew.inventory.isAvailable() then
+    mod.log("Backpack items: " .. mew.inventory.count("backpack") .. ", Adventure coins: " .. mew.inventory.adventureCoins())
+end""",
+            groups=[
+                (
+                    "Inventory Buckets & Lookups",
+                    "Check availability, list stored items across containers, count items, and query consolidated state.",
+                    ["isAvailable", "items", "count", "has", "state"],
+                ),
+                (
+                    "Adventure Coins, Food & Boxes",
+                    "Read and adjust live adventure coins, food supplies, and box counts.",
+                    ["adventureCoins", "setAdventureCoins", "addAdventureCoins", "adventureFood", "setAdventureFood", "addAdventureFood", "adventureBoxes", "setAdventureBoxes"],
+                ),
+            ],
+        ),
+        render_namespace(
+            "mew.shop",
+            classes.get("MewShopApi"),
+            "`mew.shop`: Live Shop Inspection & Pricing Controls",
+            "house_and_campaign.md",
+            struct_pages,
+            seen,
+            intro="Inspect the currently open House or adventure shop and modify live item prices, stock counts, stealing rules, advantage, and pick counts.",
+            example_lua="""if mew.shop.isOpen() then
+    for _, item in ipairs(mew.shop.items()) do
+        mew.shop.setCost(item.index, math.max(1, math.floor(item.cost * 0.8)))
+    end
+end""",
+        ),
+        render_namespace(
+            "mew.levelup",
+            classes.get("MewLevelUpApi"),
+            "`mew.levelup`: Live Level-Up Screen Inspection & Reroll Controls",
+            "house_and_campaign.md",
+            struct_pages,
+            seen,
+            intro="Inspect the active Level-Up drafting screen, read offered options, and adjust reroll counters, stat multipliers, or full-heal flags.",
+            example_lua="""if mew.levelup.isOpen() then
+    mew.levelup.setRerolls(mew.levelup.rerolls() + 1)
+end""",
         ),
         render_namespace(
             "mew.cats",
@@ -1812,34 +1806,51 @@ end""",
             seen,
             intro="Read cat records and raw LZ4 v19 cat blobs directly from the active SQLite `.sav` file without ever writing to the save.",
             example_lua="""local retired = mew.cats.retired()
-mod.log("Found " .. tostring(#retired) .. " VS-eligible retired cats")""",
+mod.log("Found " .. tostring(#retired) .. " retired cats in save")""",
         ),
         render_namespace(
             "mew.liveCats",
             classes.get("MewLiveCatsApi"),
-            "`mew.liveCats`: Live In-Memory CatDB & Safe Prestige Boosts",
+            "`mew.liveCats`: Live In-Memory CatDB, Voice & Attribute Mutators",
             "house_and_campaign.md",
             struct_pages,
             seen,
-            intro="Inspect live `CatDB` records in memory (including separated base, bonus, and injury stats) and apply automatic-backup-protected Prestige boosts strictly while in the House.",
+            intro="Query live `CatDB` records in memory, inspect and update cat voices, stats, classes, spells, passives, flags, and breeding traits, and apply automatic-backup-protected Prestige boosts in the House.",
+            groups=[
+                (
+                    "Queries & Roster Filters",
+                    "List, count, filter, and look up live cats in memory.",
+                    ["list", "count", "get", "byName", "retired", "party"],
+                ),
+                (
+                    "Voice & Identity",
+                    "Read or update a live cat's voice pack, pitch, display name, class collar, level, and life stage.",
+                    ["getVoice", "setVoice", "setName", "setClass", "setLevel", "setLifestage"],
+                ),
+                (
+                    "Stats, Flags, Breeding & Loadout",
+                    "Modify base or bonus stats, status flags, breeding traits, spells, passives, and House-only Prestige upgrades.",
+                    ["setBaseStat", "setBonusStat", "setFlags", "setBreeding", "setSpell", "setPassive", "applyPrestigeBoost", "clearInjuryStat"],
+                ),
+            ],
         ),
         render_namespace(
             "mew.world",
             classes.get("MewWorldApi"),
-            "`mew.world`: Campaign Day, Act, Difficulty, Phase & Clocks",
+            "`mew.world`: Campaign Day, Act Difficulty, Events, Phase & Clocks",
             "house_and_campaign.md",
             struct_pages,
             seen,
-            intro="Read campaign progression fields, inspect active encounter type, and query monotonic frame and millisecond clocks.",
+            intro="Read and adjust campaign progression fields, act difficulty ratings, event bonuses, active party cat IDs, encounter type, and monotonic frame and millisecond clocks.",
         ),
         render_namespace(
             "mew.game",
             classes.get("MewGameApi"),
-            "`mew.game`: Save-Level Properties",
+            "`mew.game`: Save-Level Properties & Inventory Summary",
             "house_and_campaign.md",
             struct_pages,
             seen,
-            intro="Read campaign key-value properties stored in the active `.sav` database.",
+            intro="Read campaign key-value properties stored in the active `.sav` database and inspect a consolidated summary of the live adventure inventory.",
         ),
         render_structs(classes, PAGE_STRUCTS["house_and_campaign.md"], "house_and_campaign.md", struct_pages, seen),
     ])
@@ -1847,35 +1858,31 @@ mod.log("Found " .. tostring(#retired) .. " VS-eligible retired cats")""",
     # ── ui_audio_input.md ────────────────────────────────────────────────────
     seen = set()
     pages["ui_audio_input.md"] = "\n".join([
-        "# UI, Native Buttons, Audio, VFX, Timers & Input API\n",
+        "# UI, Native Flash/SWF Panels, Menu Buttons, Audio, VFX, Timers & Input API\n",
         (
-            "Inject native menu buttons into Mewgenics screens, display timed toasts and confirmation prompts, "
+            "Build player-facing native Flash/SWF panels (`mew.ui.swf` and `mew.ui.panel`, with `\"renderer\": \"imgui\"` reserved for OpenGL developer overlays), "
+            "inject native menu buttons into Mewgenics screens, display click-through timed toasts and confirmation prompts, "
             "schedule main-thread timers, bind global hotkeys, override localization text, and control radio music, SFX, and combat speed.\n"
         ),
-        '!!! note "Main-Thread Dispatch"\n    Callbacks registered through `mew.ui.addButton`, `mew.ui.confirm`, `mew.timers.*`, and `mew.input.onKey` execute safely on the main game thread.\n',
+        '!!! note "Main-Thread Dispatch"\n    Callbacks registered through `mew.ui.panel.onAction`, `mew.ui.addButton`, `mew.ui.confirm`, `mew.timers.*`, and `mew.input.onKey` execute safely on the main game thread.\n',
         render_namespace(
             "mew.ui",
             classes.get("MewUiApi"),
-            "`mew.ui`: Menu Buttons, Toasts, Prompts, F8 HUD & F9 VS Lobby",
+            "`mew.ui`: Menu Buttons, Toasts, Prompts & In-Game F8 HUD",
             "ui_audio_input.md",
             struct_pages,
             seen,
-            intro="Create native menu buttons, show notifications and prompts, control the F8 Console HUD, Script Editor, and F9 VS Lobby, and automate UI interactions.",
+            intro="Create native menu buttons, show click-through overlay notifications and prompts, control the in-game F8 Console HUD and Script Editor, and automate UI interactions.",
             groups=[
                 (
                     "Custom Menu Buttons, Toasts & Prompts",
-                    "Inject native menu buttons, show non-blocking toast banners, and ask Yes/No confirmations.",
+                    "Inject native menu buttons, show non-blocking click-through overlay toasts, and ask Yes/No confirmations.",
                     ["addButton", "removeButton", "listButtons", "toast", "activeToast", "confirm"],
                 ),
                 (
-                    "F8 HUD & Pop-Out Script Editor",
-                    "Show, hide, log to, and update the ModTheMew F8 Console HUD and multi-line Lua Script Editor.",
-                    ["show", "hide", "toggle", "isVisible", "setStatus", "log", "scriptToggle", "scriptShow", "scriptHide"],
-                ),
-                (
-                    "F9 VS Lobby",
-                    "Control the Retired-Cat VS Draft and Matchmaking Lobby window.",
-                    ["lobbyToggle", "lobbyVisible", "lobbyRefresh", "lobbyStatus", "lobbySetBanner", "lobbySetRoomCode"],
+                    "F8 HUD, Overlay Status & Script Editor",
+                    "Check in-game OpenGL overlay availability and show, hide, log to, or update the F8 Console HUD and multi-line Lua Script Editor.",
+                    ["overlayAvailable", "show", "hide", "toggle", "isVisible", "setStatus", "log", "scriptToggle", "scriptShow", "scriptHide"],
                 ),
                 (
                     "UI Automation & Error Diagnostics",
@@ -1885,6 +1892,69 @@ mod.log("Found " .. tostring(#retired) .. " VS-eligible retired cats")""",
             ],
         ),
         render_namespace(
+            "mew.ui.swf",
+            classes.get("MewUiSwfApi"),
+            "`mew.ui.swf`: Native Flash/SWF Player UI Engine",
+            "ui_audio_input.md",
+            struct_pages,
+            seen,
+            intro="Build player-facing panels, `YesNoPrompt` confirmation modals, stacked click-through toasts, and custom Flash scenes/clips directly inside Mewgenics's native SWF renderer with hand-drawn art, game fonts, and FMOD SFX. Lua-owned SWF panels and scenes are cleaned up automatically on mod reload.",
+            example_lua="""if mew.ui.swf.available() then
+    mew.ui.swf.upsertPanel("victory_banner", {
+        anchor = "top_center",
+        width = 520,
+        accentKind = 1,
+        visible = true,
+        widgets = {
+            { type = "heading", id = "headline", label = "VICTORY!" },
+            { type = "text", id = "subtitle", label = "3 cats surviving - Turn 6" },
+            {
+                type = "row",
+                widgets = {
+                    { type = "button", id = "rematch", label = "Rematch", accent = true },
+                    { type = "button", id = "dismiss", label = "Dismiss" },
+                },
+            },
+        },
+    })
+end""",
+        ),
+        render_namespace(
+            "mew.ui.panel",
+            classes.get("MewOverlayPanelApi"),
+            "`mew.ui.panel`: Retained JSON Panels (Native SWF & Dev Overlay)",
+            "ui_audio_input.md",
+            struct_pages,
+            seen,
+            intro="Create and update interactive retained JSON panels routed by default to Mewgenics's native Flash/SWF renderer for player-facing UI (or OpenGL Dear ImGui when specifying `renderer = \"imgui\"` for developer tools). Supports `" + 'theme = "dark"' + "`, `focusWidget`, `forceValue`, and `clear` on input widgets. Lua-owned panels and action callbacks are automatically cleaned up when Lua mods reload.",
+            example_lua="""mew.ui.panel.upsert("boss_status", {
+    title = "Raid Boss",
+    anchor = "top_center",
+    width = 460,
+    accentKind = 1,
+    visible = true,
+    widgets = {
+        { type = "heading", text = "SHARED BOSS ENCOUNTER", align = "center" },
+        { type = "progress", fraction = 0.65, overlayText = "650 / 1000 HP" },
+        {
+            type = "row",
+            widgets = {
+                { type = "button", id = "ready", label = "Ready", accent = true },
+                { type = "button", id = "close", label = "Close" },
+            },
+        },
+    },
+})
+
+mew.ui.panel.onAction("boss_status", function(widgetId, payload, panelId)
+    if widgetId == "close" then
+        mew.ui.panel.hide(panelId)
+    elseif widgetId == "ready" then
+        mew.ui.toast("Marked ready!", 2500, 2)
+    end
+end)""",
+        ),
+        render_namespace(
             "mew.ui.mewui",
             classes.get("MewFlashUiBridgeApi"),
             "`mew.ui.mewui`: Optional `mew_ui_api.dll` Bridge",
@@ -1892,15 +1962,6 @@ mod.log("Found " .. tostring(#retired) .. " VS-eligible retired cats")""",
             struct_pages,
             seen,
             intro="Optional runtime bridge to `mewgenics-ui-api` (`mew_ui_api.dll`) when installed alongside ModTheMew. Check `mew.ui.mewui.available()` before calling widget helpers.",
-        ),
-        render_namespace(
-            "mew.menu",
-            classes.get("MewMenuApi"),
-            "`mew.menu`: Title, House & Pause Arena Launcher",
-            "ui_audio_input.md",
-            struct_pages,
-            seen,
-            intro="Enter and exit save-isolated VS Battle Arenas directly from the Title Screen or House without launch options and without modifying campaign saves.",
         ),
         render_namespace(
             "mew.timers",
@@ -1952,96 +2013,6 @@ mod.log("Found " .. tostring(#retired) .. " VS-eligible retired cats")""",
             intro="Adjust combat animation speed, show banner notifications, and clear temporary visual cat effects.",
         ),
         render_structs(classes, PAGE_STRUCTS["ui_audio_input.md"], "ui_audio_input.md", struct_pages, seen),
-    ])
-
-    # ── multiplayer.md ───────────────────────────────────────────────────────
-    seen = set()
-    pages["multiplayer.md"] = "\n".join([
-        "# Multiplayer, Matchmaker, Raids, Tournaments & Gauntlet API\n",
-        (
-            "Build LAN, Steam P2P, and online multiplayer modes without port forwarding, plus spectator rooms, "
-            "shared-HP raid bosses, tournament brackets, and asynchronous Prestige Gauntlet runs in Lua. "
-            "See the [Multiplayer Guide](../guides/multiplayer_dev.md) for end-to-end protocol flows.\n"
-        ),
-        '!!! note "Default Community Relay Server"\n    `mew.net.matchmaker`, `mew.net.raids`, `mew.net.tournaments`, and `mew.net.gauntlet` default to `https://mp.mewvoice.com`. Override the endpoint per session with [`mew.net.matchmaker.setServer`](#mew-net-matchmaker-setserver) or the `MODTHEMEW_MATCHMAKER_URL` environment variable.\n',
-        render_namespace(
-            "mew.net",
-            classes.get("MewNetApi"),
-            "`mew.net`: Framed TCP Transport & Cat-Blob Transfer",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Host or join framed TCP connections, exchange typed binary packets up to `256 KB`, and transfer CRC32-verified `MTMC` cat blobs. When a WebSocket matchmaker room is active, `mew.net.send` routes through the relay transparently.",
-            example_lua="""mod.postfix("net.message", function(ctx)
-    if ctx.type == "VS_HELLO" then
-        mod.log("Peer greeted: " .. ctx.payload)
-    end
-end)
-mew.net.send("VS_HELLO", mew.json.encode({ version = mew.version }))""",
-        ),
-        render_namespace(
-            "mew.net.p2p",
-            classes.get("MewSteamP2pApi"),
-            "`mew.net.p2p`: Steamworks P2P Lobbies with TCP Fallback",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Create and join Steam P2P lobbies using `MTM-S-...` invite codes, automatically falling back to `MTM-T-<host:port>` TCP when Steamworks networking is unavailable.",
-        ),
-        render_namespace(
-            "mew.net.matchmaker",
-            classes.get("MewMatchmakerApi"),
-            "`mew.net.matchmaker`: HTTPS/WSS Matchmaker, Rooms & Spectator Relay",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Queue for Quick Match, host or join 4-character Room Codes, connect read-only spectators, and relay JSON or binary frames up to `256 KB` over outbound HTTPS/WSS.",
-            groups=[
-                (
-                    "Server Configuration & Discovery",
-                    "Configure the matchmaker origin, check server health, browse open lobbies, and read client connection state.",
-                    ["setServer", "getServer", "health", "lobbies", "status"],
-                ),
-                (
-                    "Quick Match, Rooms & Spectators",
-                    "Enter or cancel Quick Match queues, create or join 4-character Room Codes, spectate live matches, and disconnect cleanly.",
-                    ["quickMatch", "cancelQueue", "createRoom", "joinRoom", "spectateRoom", "leaveRoom", "isSpectator", "spectatorCount", "disconnect"],
-                ),
-                (
-                    "Relay Messaging",
-                    "Broadcast (`toSeat = 0`) or unicast (`toSeat = 1..4`) JSON and binary frames across the active WebSocket room.",
-                    ["sendJson", "sendBinary"],
-                ),
-            ],
-        ),
-        render_namespace(
-            "mew.net.raids",
-            classes.get("MewRaidsApi"),
-            "`mew.net.raids`: Shared-HP Raid Boss Events (`/api/raids*`)",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Create and coordinate asynchronous or live Shared-HP Raid Boss events where multiple squads damage a shared boss pool and trigger cross-squad buffs.",
-        ),
-        render_namespace(
-            "mew.net.tournaments",
-            classes.get("MewTournamentsApi"),
-            "`mew.net.tournaments`: Online Tournament Brackets (`/api/tournaments*`)",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Organize seeded online tournament brackets, allocate spectator-enabled match rooms, and advance winners.",
-        ),
-        render_namespace(
-            "mew.net.gauntlet",
-            classes.get("MewGauntletApi"),
-            "`mew.net.gauntlet`: Prestige Gauntlet & Defender Pool (`/api/gauntlet/*`)",
-            "multiplayer.md",
-            struct_pages,
-            seen,
-            intro="Upload retired-cat defender squads with optional live defense rooms and challenge 5-stage Prestige Gauntlet ladders.",
-        ),
-        render_structs(classes, PAGE_STRUCTS["multiplayer.md"], "multiplayer.md", struct_pages, seen),
     ])
 
     # ── core_and_mods.md ─────────────────────────────────────────────────────
@@ -2101,10 +2072,10 @@ mod.storage.set("wins", (mod.storage.get("wins", 0)) + 1)""",
             "core_and_mods.md",
             struct_pages,
             seen,
-            intro="Publish and consume shared Lua libraries across mods (such as `vs_roster` or `coop_campaign`). Declare dependencies in `mod.json` so providers load before consumers.",
-            example_lua="""local roster = mew.api.get("vs_roster")
-if roster then
-    mod.log("Loaded shared vs_roster API")
+            intro="Publish and consume shared Lua libraries across mods (such as `difficulty_rework` or `chronomancer_class`). Declare dependencies in `mod.json` so providers load before consumers.",
+            example_lua="""local rework = mew.api.get("difficulty_rework")
+if rework then
+    mod.log("Loaded shared difficulty_rework API")
 end""",
         ),
         render_namespace(
@@ -2119,11 +2090,14 @@ end""",
         render_namespace(
             "mew.resolver",
             classes.get("MewResolverApi"),
-            "`mew.resolver`: Engine Symbol Resolver",
+            "`mew.resolver`: Engine Symbol Resolver, Version Detection & RTTI TypeIDs",
             "core_and_mods.md",
             struct_pages,
             seen,
-            intro="Look up resolved game function addresses for native plugins and diagnostics.",
+            intro="Look up self-healing game function addresses (143 targets across Mewgenics `v1.1` and `v1.2+`), detect whether the running binary is `v1.2` beta or newer, and query runtime MSVC RTTI Component TypeIDs.",
+            example_lua="""if mew.resolver.isV12() then
+    mod.log("Running on Mewgenics v1.2+ (House TypeID=" .. tostring(mew.resolver.typeId("House")) .. ")")
+end""",
         ),
         render_namespace(
             "mew.ctrl",
@@ -2253,6 +2227,10 @@ def main() -> int:
             existing = open(path, "r", encoding="utf-8").read().replace("\r\n", "\n")
             if existing != normalized:
                 stale.append(f"outdated: docs/api/{fname}")
+        if os.path.isdir(API_DOCS_DIR):
+            for fname in sorted(os.listdir(API_DOCS_DIR)):
+                if fname.endswith(".md") and fname not in pages:
+                    stale.append(f"unexpected: docs/api/{fname}")
         if stale:
             print("ERROR: docs/api/ is out of date with docs/lua_types/mew.lua:", file=sys.stderr)
             for s in stale:

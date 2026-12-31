@@ -8,6 +8,8 @@
  *   3. Exposing a native C function to Lua (`mew.sample.sample_add("19,23")` -> `"42"`)
  *      via `MTM_RegisterNativeFn`, persisting across Lua hot-reloads.
  *   4. Emitting custom EventBus events to Lua mods via `MTM_FireCustomEvent`.
+ *   5. Querying runtime context (`MTM_GetCoreContext`) and probing core services
+ *      (`MTM_CallCoreService("core.ping", ...)`) via Public C-ABI v3.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -50,11 +52,11 @@ MTM_PLUGIN_EXPORT int __cdecl MTM_PluginInit(const MTM_HostApi* api)
     if (!api) {
         api = MTM_LoadHostApi();
     }
-    if (!api || api->apiVersion < MTM_API_VERSION) {
+    if (!api || api->apiVersion < MTM_API_VERSION || api->structSize < (int)sizeof(MTM_HostApi)) {
         return MTM_ERR_INVALID_ARG;
     }
 
-    MTM_Log("sample_plugin_c", "Initializing sample native C plugin (API v2)...");
+    MTM_Log("sample_plugin_c", "Initializing sample native C plugin (API v3)...");
 
     /* 1. Resolve a self-healing game function target via GameResolver */
     void* beginTurnAddr = MTM_ResolveTarget("BeginTurn");
@@ -75,6 +77,33 @@ MTM_PLUGIN_EXPORT int __cdecl MTM_PluginInit(const MTM_HostApi* api)
 
     /* 3. Emit a custom event onto ModTheMew's EventBus (`sample.ready`) */
     MTM_FireCustomEvent("sample.ready", "{\"plugin\":\"sample_plugin_c\",\"fn\":\"mew.sample.sample_add\"}");
+
+    /* 4. Query ABI v3 core context snapshot safely */
+    MTM_CoreContext ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.structSize = (int)sizeof(ctx);
+    if (MTM_GetCoreContext(&ctx) == MTM_OK) {
+        char ctxMsg[256];
+        snprintf(ctxMsg, sizeof(ctxMsg),
+            "CoreContext v%d: gameBase=%p size=0x%X scene='%s' mainTick=%d",
+            ctx.apiVersion, ctx.gameBase, (unsigned int)ctx.gameSize,
+            ctx.activeScene, ctx.hasMainThreadTick);
+        MTM_Log("sample_plugin_c", ctxMsg);
+    }
+
+    /* 5. Probe the ABI v3 core service bridge (`core.ping`) safely */
+    char pingBuf[128];
+    int pingLen = 0;
+    int pingRc = MTM_CallCoreService("core.ping", NULL, 0, pingBuf, (int)sizeof(pingBuf), &pingLen);
+    if (pingRc == MTM_OK) {
+        pingBuf[sizeof(pingBuf) - 1] = '\0';
+        if (pingLen >= 0 && pingLen < (int)sizeof(pingBuf)) {
+            pingBuf[pingLen] = '\0';
+        }
+        char pingMsg[192];
+        snprintf(pingMsg, sizeof(pingMsg), "CoreService core.ping (%d B): %s", pingLen, pingBuf);
+        MTM_Log("sample_plugin_c", pingMsg);
+    }
 
     return MTM_OK;
 }

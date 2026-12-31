@@ -38,7 +38,7 @@ Handlers on the same event and phase run in ascending integer order (`0` runs be
 | Priority Range | Band | Typical Usage |
 |---|---|---|
 | `0–9` | Framework | ModTheMew core guards, RNG isolation, turn locks |
-| `10–49` | Core Systems | Fundamental gameplay or multiplayer rulesets that must run first |
+| `10–49` | Core Systems | Fundamental gameplay rulesets or native plugin integrations that must run first |
 | `50–99` | Libraries & Reworks | Shared APIs, custom class hooks (default `90`), difficulty reworks (`80`) |
 | `100+` | Mods & Observers | General gameplay tweaks (`100`, default) and logging/telemetry (`150+`) |
 
@@ -177,6 +177,6 @@ end
 
 ## Related Reference Pages
 
-- [EventBus Hooks Reference (All 59 Events & Payload Schemas)](../api/events.md)
+- [EventBus Hooks Reference (All 61 Events & Payload Schemas)](../api/events.md)
 - [Core, Mods, Storage & Resolver API](../api/core_and_mods.md)
 - [Gameplay & Difficulty Reworks](gameplay_reworks.md)

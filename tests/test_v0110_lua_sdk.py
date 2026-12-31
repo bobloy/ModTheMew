@@ -1,4 +1,4 @@
-"""v0.11.0 offline tests: Lua Modding SDK, 124-target resolver, Difficulty Rework sample mod, API Reference docs, public copy hygiene & production matchmaker default."""
+"""v0.11.0 offline tests: Lua Modding SDK, 124-target resolver, Difficulty Rework sample mod, lean API Reference docs & public copy hygiene."""
 
 from __future__ import annotations
 
@@ -48,7 +48,6 @@ EXPECTED_API_DOCS = (
     "classes_and_gon.md",
     "house_and_campaign.md",
     "ui_audio_input.md",
-    "multiplayer.md",
     "core_and_mods.md",
 )
 
@@ -138,11 +137,10 @@ class TestV0110UniversalLuaSdk(unittest.TestCase):
         ):
             self.assertRegex(mew_lua, pat, f"docs/lua_types/mew.lua missing {pat}")
 
-        mm_path = os.path.join(REPO_ROOT, "src", "MatchmakerClient.cs")
-        with open(mm_path, "r", encoding="utf-8") as f:
-            mm_src = f.read()
-        self.assertIn('DefaultProductionServerUrl = "https://mp.mewvoice.com"', mm_src)
-        self.assertIn("return DefaultProductionServerUrl;", mm_src)
+        self.assertFalse(
+            os.path.exists(os.path.join(REPO_ROOT, "src", "MatchmakerClient.cs")),
+            "Migrated src/MatchmakerClient.cs must not exist in lean ModTheMew",
+        )
 
     def test_read_the_docs_mkdocs_config_and_generated_api_docs_fresh(self) -> None:
         rtd_path = os.path.join(REPO_ROOT, ".readthedocs.yaml")
@@ -168,6 +166,10 @@ class TestV0110UniversalLuaSdk(unittest.TestCase):
             full_md = os.path.join(REPO_ROOT, "docs", rel_md)
             self.assertTrue(os.path.isfile(full_md), f"mkdocs.yml nav target missing: docs/{rel_md}")
 
+        actual_api_docs = sorted(
+            os.path.basename(p) for p in glob.glob(os.path.join(REPO_ROOT, "docs", "api", "*.md"))
+        )
+        self.assertEqual(actual_api_docs, sorted(EXPECTED_API_DOCS))
         for fname in EXPECTED_API_DOCS:
             p = os.path.join(REPO_ROOT, "docs", "api", fname)
             self.assertTrue(os.path.isfile(p), f"Missing generated API page: {p}")
@@ -204,12 +206,19 @@ class TestV0110UniversalLuaSdk(unittest.TestCase):
             ("internal mail ID", re.compile(r"\b" + "MAIL" + r"-\d{4}\b")),
             ("internal milestone label", re.compile(r"\b" + "Phase" + r"\s+\d+\b", re.IGNORECASE)),
             ("internal wave label", re.compile(r"\b" + "Wave" + r"\s+\d+\b", re.IGNORECASE)),
+            ("singular -loaddll typo", re.compile(r"(?<![A-Za-z0-9_])-" + "loaddll" + r"\b")),
+            ("conversational phrasing", re.compile(r"\byou\s+" + "asked" + r"\b", re.IGNORECASE)),
         )
 
         # Sanity-check every regex against a synthetic bad sample so the gate cannot silently pass
-        probe = " ".join([tok_pct + "+", tok_fork, tok_persona, tok_echo, tok_dec, tok_mail, "Phase" + " 13", "Wave" + " 2"])
+        probe = " ".join([
+            tok_pct + "+", tok_fork, tok_persona, tok_echo, tok_dec, tok_mail,
+            "Phase" + " 13", "Wave" + " 2", "-" + "loaddll foo.dll", "you " + "asked",
+        ])
         for label, rx in forbidden:
             self.assertIsNotNone(rx.search(probe), f"Hygiene regex failed sanity check: {label}")
+        # Confirm valid plural `-loaddlls` does not trip the singular `-loaddll` rule
+        self.assertIsNone(forbidden[8][1].search('-savefilename v12test -loaddlls 1 "mods/ModTheMewBoot.dll"'))
 
         explicit_files = [
             "README.md",
@@ -218,10 +227,6 @@ class TestV0110UniversalLuaSdk(unittest.TestCase):
             os.path.join("docs", "lua_types", "mew.lua"),
             os.path.join("docs", "index.md"),
             os.path.join("docs", "modding_api.md"),
-            os.path.join("docs", "coop_guide.md"),
-            os.path.join("docs", "prestige_gauntlet_design.md"),
-            os.path.join("docs", "multiplayer_host_ecosystem.md"),
-            os.path.join("docs", "tournaments_and_raids.md"),
             os.path.join("docs", "custom_classes_guide.md"),
             os.path.join("docs", "community_mod_compat.md"),
         ]
@@ -261,7 +266,7 @@ class TestV0110UniversalLuaSdk(unittest.TestCase):
         self.assertGreater(len(readme_text), 100)
         targets.append(("tools/package_release.py:README_TEXT", readme_text))
 
-        self.assertGreaterEqual(len(targets), 30, f"Expected >= 30 public copy targets, scanned {len(targets)}")
+        self.assertGreaterEqual(len(targets), 20, f"Expected >= 20 public copy targets, scanned {len(targets)}")
 
         violations: list[str] = []
         for name, content in targets:

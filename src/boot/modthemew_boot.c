@@ -5,12 +5,12 @@
  *   1. Loader-agnostic idempotent initialization supporting:
  *      a) Mewjector v3.5+ via DllMain (DLL_PROCESS_ATTACH) / optional MJ_* API
  *      b) Mewjector PR #4 alternative entry point (`MjInit`)
- *      c) Official Mewgenics v1.2+ `-loaddll` startup DLL loader (zero dependency
- *         on version.dll existing in the process)
+ *      c) Official Mewgenics v1.2+ `-loaddlls` startup DLL loader (`LoadLibraryA`
+ *         -> `DllMain`; zero dependency on `version.dll` existing in the process)
  *   2. Resolves `e_sqlite3.dll`, `ModTheMew.dll`, and `plugins\*.dll` strictly
  *      relative to ModTheMewBoot.dll's own directory (`GetModuleHandleExA` +
  *      `GetModuleFileNameA`) so deployment works from `mods/`, `-modpaths`, or
- *      `-loaddll` with zero root DLLs.
+ *      `-loaddlls` with zero root DLLs.
  *   3. Statically embeds multi-hook MinHook (`MH_*` exports) and provides a
  *      thread-safe, RIP-safe, priority-ordered hook-chaining service (`MTM_InstallHookRaw`,
  *      `MTM_InstallHookByName`, `MTM_RemoveHookRaw`, `MTM_GetHookCount`, `MTM_GetHookInfo`).
@@ -36,6 +36,7 @@
 #include "MinHook.h"
 #include "mewjector.h"
 #include "modthemew_api.h"
+#include "modthemew_overlay.h"
 
 /* Internal HUD callback accessors from modthemew_hud.c */
 extern MTM_UiReloadCallbackFn MTM_InternalGetUiReloadCallback(void);
@@ -132,7 +133,7 @@ static void EnsureMewjectorChecked(void)
     if (InterlockedCompareExchange(&g_mjChecked, 1, 0) == 0) {
         /* MJ_Require / MJ_Resolve only inspect an already-loaded version.dll via
            GetModuleHandleA("version.dll"); zero dependency on version.dll existing,
-           and safe if Windows system version.dll is loaded under v1.2 -loaddll. */
+           and safe if Windows system version.dll is loaded under v1.2 -loaddlls. */
         g_mjOk = MJ_Require("ModTheMewBoot") && MJ_Resolve(&g_mj);
     }
 }
@@ -193,6 +194,12 @@ static void BootLogFmt(const char* tag, const char* fmt, ...)
     if (g_mjOk && g_mj.Log) {
         g_mj.Log(owner, "%s", body);
     }
+}
+
+void MTM_InternalBootLog(const char* tag, const char* msg)
+{
+    if (!msg) return;
+    BootLogFmt(tag, "%s", msg);
 }
 
 void __cdecl MTM_Log(const char* modId, const char* messageUtf8)
@@ -281,9 +288,10 @@ static MH_STATUS EnableTargetChainBottomUpLocked(TrackedHookEntry** sortedEnable
 
 static int InstallHookInternal(void* target, void* detour, void** origOut, int priority, const char* modId, const char* targetName)
 {
-    if (origOut) *origOut = NULL;
-    if (!target || !detour || target == detour)
+    if (!target || !detour || target == detour) {
+        if (origOut) *origOut = NULL;
         return MTM_ERR_INVALID_ARG;
+    }
 
     const char* owner = (modId && modId[0]) ? modId : "unknown";
     const char* sym   = (targetName && targetName[0]) ? targetName : "";
@@ -293,11 +301,14 @@ static int InstallHookInternal(void* target, void* detour, void** origOut, int p
 
     MH_STATUS initSt = MH_Initialize();
     if (initSt != MH_OK && initSt != MH_ERROR_ALREADY_INITIALIZED) {
+        if (origOut) InterlockedExchangePointer(origOut, NULL);
         LeaveCriticalSection(&g_hookCs);
         BootLogFmt("HookService", "ERROR: MH_Initialize failed (%s)", MH_StatusToString(initSt));
         return MTM_ERR_MINHOOK_INIT;
     }
 
+    /* Check duplicates BEFORE clearing *origOut so a redundant call never clobbers
+       an already-active hook's live trampoline pointer. */
     for (int i = 0; i < g_hookCount; i++) {
         if (g_hookTable[i].target == target && g_hookTable[i].detour == detour) {
             BootLogFmt("HookService",
@@ -307,6 +318,8 @@ static int InstallHookInternal(void* target, void* detour, void** origOut, int p
             return MTM_ERR_DUPLICATE;
         }
     }
+
+    if (origOut) InterlockedExchangePointer(origOut, NULL);
 
     if (g_hookCount >= MAX_TRACKED_HOOKS) {
         LeaveCriticalSection(&g_hookCs);
@@ -348,16 +361,26 @@ static int InstallHookInternal(void* target, void* detour, void** origOut, int p
     strncpy_s(slot->modId, sizeof(slot->modId), owner, _TRUNCATE);
     strncpy_s(slot->targetName, sizeof(slot->targetName), sym, _TRUNCATE);
 
+    /* Publish trampoline BEFORE enabling the hook chain so concurrent callers
+       entering `detour` on another thread (e.g. 60 Hz game loop) never read NULL. */
+    if (origOut) {
+        InterlockedExchangePointer(origOut, tramp);
+    }
+
     TrackedHookEntry* fullChain[MAX_TRACKED_HOOKS];
     int fullCount = CollectTargetHooksLocked(target, fullChain, MAX_TRACKED_HOOKS);
 
     ULONG_PTR failedIdent = 0;
     MH_STATUS enableSt = EnableTargetChainBottomUpLocked(fullChain, fullCount, &failedIdent);
     if (enableSt != MH_OK) {
-        /* Roll back newly added entry and restore prior chain */
+        /* Roll back newly added entry and restore prior chain; clear *origOut
+           after disabling so no in-flight detour can observe NULL. */
         DisableTargetChainTopDownLocked(fullChain, fullCount);
         MH_RemoveHookEx(ident, target);
         g_hookCount--;
+        if (origOut) {
+            InterlockedExchangePointer(origOut, NULL);
+        }
 
         int restoredCount = CollectTargetHooksLocked(target, existing, MAX_TRACKED_HOOKS);
         if (restoredCount > 0) {
@@ -370,7 +393,6 @@ static int InstallHookInternal(void* target, void* detour, void** origOut, int p
         return MTM_ERR_MINHOOK_ENABLE;
     }
 
-    if (origOut) *origOut = tramp;
     LeaveCriticalSection(&g_hookCs);
 
     BootLogFmt("HookService",
@@ -481,13 +503,26 @@ static void TryBindLegacyCoreExportsLocked(HMODULE hCore)
 int __cdecl MTM_RegisterCoreBridge(const MTM_CoreCallbacks* cbs)
 {
     if (!cbs) return MTM_ERR_INVALID_ARG;
+    if (cbs->structSize < 0) return MTM_ERR_INVALID_ARG;
+    if (cbs->structSize > 0 && (size_t)cbs->structSize < offsetof(MTM_CoreCallbacks, ResolveTarget))
+        return MTM_ERR_INVALID_ARG;
+
     EnsureBootCs();
     EnterCriticalSection(&g_bridgeCs);
 
-    size_t sz = (cbs->structSize > 0) ? (size_t)cbs->structSize : sizeof(MTM_CoreCallbacks);
+    size_t sz;
+    if (cbs->structSize > 0) {
+        sz = (size_t)cbs->structSize;
+    } else if (cbs->apiVersion > 0 && cbs->apiVersion < 3) {
+        sz = offsetof(MTM_CoreCallbacks, RequestReloadMods) + sizeof(cbs->RequestReloadMods);
+    } else {
+        sz = sizeof(MTM_CoreCallbacks);
+    }
+
     g_coreCbs.structSize = (int)sizeof(MTM_CoreCallbacks);
     g_coreCbs.apiVersion = (cbs->apiVersion > MTM_API_VERSION) ? cbs->apiVersion : MTM_API_VERSION;
 
+    /* ABI v2 prefix callbacks */
     if (sz >= offsetof(MTM_CoreCallbacks, ResolveTarget) + sizeof(cbs->ResolveTarget) && cbs->ResolveTarget)
         g_coreCbs.ResolveTarget = cbs->ResolveTarget;
     if (sz >= offsetof(MTM_CoreCallbacks, GetSymbolRva) + sizeof(cbs->GetSymbolRva) && cbs->GetSymbolRva)
@@ -501,10 +536,46 @@ int __cdecl MTM_RegisterCoreBridge(const MTM_CoreCallbacks* cbs)
     if (sz >= offsetof(MTM_CoreCallbacks, RequestReloadMods) + sizeof(cbs->RequestReloadMods) && cbs->RequestReloadMods)
         g_coreCbs.RequestReloadMods = cbs->RequestReloadMods;
 
+    /* ABI v3 callbacks (safely zeroed when a v2 caller passes a smaller structSize) */
+    g_coreCbs.EnqueueMainThread =
+        (sz >= offsetof(MTM_CoreCallbacks, EnqueueMainThread) + sizeof(cbs->EnqueueMainThread))
+            ? cbs->EnqueueMainThread : NULL;
+    g_coreCbs.RegisterTick =
+        (sz >= offsetof(MTM_CoreCallbacks, RegisterTick) + sizeof(cbs->RegisterTick))
+            ? cbs->RegisterTick : NULL;
+    g_coreCbs.UnregisterTick =
+        (sz >= offsetof(MTM_CoreCallbacks, UnregisterTick) + sizeof(cbs->UnregisterTick))
+            ? cbs->UnregisterTick : NULL;
+    g_coreCbs.SubscribeEvent =
+        (sz >= offsetof(MTM_CoreCallbacks, SubscribeEvent) + sizeof(cbs->SubscribeEvent))
+            ? cbs->SubscribeEvent : NULL;
+    g_coreCbs.UnsubscribeEvent =
+        (sz >= offsetof(MTM_CoreCallbacks, UnsubscribeEvent) + sizeof(cbs->UnsubscribeEvent))
+            ? cbs->UnsubscribeEvent : NULL;
+    g_coreCbs.GetCoreContext =
+        (sz >= offsetof(MTM_CoreCallbacks, GetCoreContext) + sizeof(cbs->GetCoreContext))
+            ? cbs->GetCoreContext : NULL;
+    g_coreCbs.RegisterMenuAction =
+        (sz >= offsetof(MTM_CoreCallbacks, RegisterMenuAction) + sizeof(cbs->RegisterMenuAction))
+            ? cbs->RegisterMenuAction : NULL;
+    g_coreCbs.UnregisterMenuAction =
+        (sz >= offsetof(MTM_CoreCallbacks, UnregisterMenuAction) + sizeof(cbs->UnregisterMenuAction))
+            ? cbs->UnregisterMenuAction : NULL;
+    g_coreCbs.RegisterDevRpcHandler =
+        (sz >= offsetof(MTM_CoreCallbacks, RegisterDevRpcHandler) + sizeof(cbs->RegisterDevRpcHandler))
+            ? cbs->RegisterDevRpcHandler : NULL;
+    g_coreCbs.UnregisterDevRpcHandler =
+        (sz >= offsetof(MTM_CoreCallbacks, UnregisterDevRpcHandler) + sizeof(cbs->UnregisterDevRpcHandler))
+            ? cbs->UnregisterDevRpcHandler : NULL;
+    g_coreCbs.CallCoreService =
+        (sz >= offsetof(MTM_CoreCallbacks, CallCoreService) + sizeof(cbs->CallCoreService))
+            ? cbs->CallCoreService : NULL;
+
     TryBindLegacyCoreExportsLocked(NULL);
     LeaveCriticalSection(&g_bridgeCs);
 
-    BootLogFmt("CoreBridge", "Registered ModTheMew CoreBridge callbacks (apiVersion=%d)", g_coreCbs.apiVersion);
+    BootLogFmt("CoreBridge", "Registered ModTheMew CoreBridge callbacks (apiVersion=%d, structSize=%u)",
+        g_coreCbs.apiVersion, (unsigned)sz);
     return MTM_OK;
 }
 
@@ -626,6 +697,178 @@ void __cdecl MTM_RequestReloadMods(void)
     }
 }
 
+/* =========================================================================
+ *  ABI v3 Forwarding (MainThreadTick, SubscribeEvent, CoreContext,
+ *  MenuAction, DevRpc, CoreService)
+ * ========================================================================= */
+
+int __cdecl MTM_EnqueueMainThread(MTM_VoidCallbackFn cb, void* userData)
+{
+    if (!cb) return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_EnqueueMainThreadFn fn = g_coreCbs.EnqueueMainThread;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(cb, userData);
+}
+
+int __cdecl MTM_RegisterTick(MTM_TickCallbackFn cb, void* userData)
+{
+    if (!cb) return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_RegisterTickFn fn = g_coreCbs.RegisterTick;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(cb, userData);
+}
+
+int __cdecl MTM_UnregisterTick(int handle)
+{
+    if (handle <= 0) return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_UnregisterTickFn fn = g_coreCbs.UnregisterTick;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(handle);
+}
+
+int __cdecl MTM_SubscribeEvent(const char* eventNameUtf8, MTM_EventCallbackFn cb, void* userData)
+{
+    if (!eventNameUtf8 || !eventNameUtf8[0] || !cb)
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_SubscribeEventFn fn = g_coreCbs.SubscribeEvent;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(eventNameUtf8, cb, userData);
+}
+
+int __cdecl MTM_UnsubscribeEvent(int handle)
+{
+    if (handle <= 0) return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_UnsubscribeEventFn fn = g_coreCbs.UnsubscribeEvent;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(handle);
+}
+
+int __cdecl MTM_GetCoreContext(MTM_CoreContext* outCtx)
+{
+    if (!outCtx) return MTM_ERR_INVALID_ARG;
+    if (outCtx->structSize != 0 && (outCtx->structSize < 0 || (size_t)outCtx->structSize < sizeof(MTM_CoreContext)))
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_GetCoreContextFn fn = g_coreCbs.GetCoreContext;
+    int apiVer = (g_coreCbs.apiVersion > MTM_API_VERSION) ? g_coreCbs.apiVersion : MTM_API_VERSION;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    memset(outCtx, 0, sizeof(*outCtx));
+    outCtx->structSize = (int)sizeof(MTM_CoreContext);
+    outCtx->apiVersion = apiVer;
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    int rc = fn(outCtx);
+    if (outCtx->structSize <= 0) outCtx->structSize = (int)sizeof(MTM_CoreContext);
+    if (outCtx->apiVersion <= 0) outCtx->apiVersion = apiVer;
+    outCtx->activeScene[sizeof(outCtx->activeScene) - 1] = '\0';
+    outCtx->activeTurnTaker[sizeof(outCtx->activeTurnTaker) - 1] = '\0';
+    return rc;
+}
+
+int __cdecl MTM_RegisterMenuAction(const char* idUtf8, const char* labelUtf8, MTM_VoidCallbackFn cb, void* userData)
+{
+    if (!idUtf8 || !idUtf8[0] || !labelUtf8 || !labelUtf8[0] || !cb)
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_RegisterMenuActionFn fn = g_coreCbs.RegisterMenuAction;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(idUtf8, labelUtf8, cb, userData);
+}
+
+int __cdecl MTM_UnregisterMenuAction(const char* idUtf8)
+{
+    if (!idUtf8 || !idUtf8[0])
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_UnregisterMenuActionFn fn = g_coreCbs.UnregisterMenuAction;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(idUtf8);
+}
+
+int __cdecl MTM_RegisterDevRpcHandler(const char* prefixUtf8, MTM_DevRpcHandlerFn cb, void* userData)
+{
+    if (!prefixUtf8 || !prefixUtf8[0] || !cb)
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_RegisterDevRpcHandlerFn fn = g_coreCbs.RegisterDevRpcHandler;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(prefixUtf8, cb, userData);
+}
+
+int __cdecl MTM_UnregisterDevRpcHandler(const char* prefixUtf8)
+{
+    if (!prefixUtf8 || !prefixUtf8[0])
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_UnregisterDevRpcHandlerFn fn = g_coreCbs.UnregisterDevRpcHandler;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(prefixUtf8);
+}
+
+int __cdecl MTM_CallCoreService(const char* serviceUtf8, const void* reqPtr, int reqLen, void* outBuf, int outCap, int* outLen)
+{
+    if (outLen) *outLen = 0;
+    if (outBuf && outCap > 0) ((char*)outBuf)[0] = '\0';
+    if (!serviceUtf8 || !serviceUtf8[0])
+        return MTM_ERR_INVALID_ARG;
+    if (reqLen < 0 || (reqLen > 0 && !reqPtr))
+        return MTM_ERR_INVALID_ARG;
+    if (outCap < 0 || (outCap > 0 && !outBuf))
+        return MTM_ERR_INVALID_ARG;
+
+    EnsureBootCs();
+    EnterCriticalSection(&g_bridgeCs);
+    MTM_CallCoreServiceFn fn = g_coreCbs.CallCoreService;
+    LeaveCriticalSection(&g_bridgeCs);
+
+    if (!fn) return MTM_ERR_CORE_NOT_READY;
+    return fn(serviceUtf8, reqPtr, reqLen, outBuf, outCap, outLen);
+}
+
 static const MTM_HostApi g_hostApi = {
     (int)sizeof(MTM_HostApi),
     MTM_API_VERSION,
@@ -644,7 +887,18 @@ static const MTM_HostApi g_hostApi = {
     &MTM_RequestReloadMods,
     &MTM_GetTlsRngStream,
     &MTM_UiAppendLog,
-    &MTM_GetPluginCount
+    &MTM_GetPluginCount,
+    &MTM_EnqueueMainThread,
+    &MTM_RegisterTick,
+    &MTM_UnregisterTick,
+    &MTM_SubscribeEvent,
+    &MTM_UnsubscribeEvent,
+    &MTM_GetCoreContext,
+    &MTM_RegisterMenuAction,
+    &MTM_UnregisterMenuAction,
+    &MTM_RegisterDevRpcHandler,
+    &MTM_UnregisterDevRpcHandler,
+    &MTM_CallCoreService
 };
 
 const MTM_HostApi* __cdecl MTM_GetHostApi(void)
@@ -807,6 +1061,7 @@ void __cdecl MTM_NotifyCoreReady(void)
     TryBindLegacyCoreExportsLocked(NULL);
     LeaveCriticalSection(&g_bridgeCs);
 
+    MTM_OverlayEnsureHookInstalled();
     LoadNativePluginsOnce();
 }
 
@@ -816,14 +1071,14 @@ int __cdecl MTM_GetPluginCount(void)
 }
 
 /* =========================================================================
- *  Dual-Boot Loader-Agnostic Initialization (DllMain + MjInit + v1.2 -loaddll)
+ *  Dual-Boot Loader-Agnostic Initialization (DllMain + MjInit + v1.2 -loaddlls)
  * ========================================================================= */
 
 static DWORD WINAPI InitThread(LPVOID param)
 {
     const char* trigger = (const char*)param;
-    /* Let Mewjector finish scanning mods/ and release loader/CRT init state
-       before starting heavy NativeAOT CoreCLR + MinHook initialization. */
+    /* Let Mewjector or v1.2 -loaddlls finish scanning/loading and release loader/CRT
+       init state before starting heavy NativeAOT CoreCLR + MinHook initialization. */
     Sleep(250);
     ResolveBootDir(NULL);
     EnsureMewjectorChecked();
@@ -831,7 +1086,7 @@ static DWORD WINAPI InitThread(LPVOID param)
     BootLogFmt("ModTheMewBoot",
         "Boot worker starting (entry=%s, mewjector=%s, dir=%s)",
         trigger ? trigger : "unknown",
-        g_mjOk ? "yes" : "no (standalone / v1.2 -loaddll)",
+        g_mjOk ? "yes" : "no (standalone / v1.2 -loaddlls)",
         g_dir);
 
     /* Preload e_sqlite3.dll relative to ModTheMewBoot.dll's own folder so
@@ -915,7 +1170,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinst);
-        /* Safe across Mewjector v3.5+, Mewjector PR #4, and official v1.2 -loaddll:
+        /* Safe across Mewjector v3.5+, Mewjector PR #4, and official v1.2 -loaddlls:
            performs zero LoadLibrary or file I/O under the Windows loader lock. */
         StartBootOnce(hinst, "DllMain");
     }

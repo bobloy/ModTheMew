@@ -1,0 +1,11 @@
+{
+  "id": "lua_sdk_selftest",
+  "title": "ModTheMew Lua SDK Full Self-Test",
+  "version": "1.0.0",
+  "author": "ModTheMew",
+  "description": "Verification mod that exercises every mew.* namespace, mod.* helper, EventBus feature, custom class flow, GON/SWF asset, UI/SWF engine, and live gameplay API.",
+  "entry": "init.lua",
+  "dependencies": [],
+  "loadAfter": ["combat_logger"],
+  "enabled": true
+}

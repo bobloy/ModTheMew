@@ -2,7 +2,7 @@
 
 This cookbook collects ready-to-paste examples for common Mewgenics mods. Drop any snippet into `lua_mods/<your_mod>/init.lua` and save to hot-reload immediately. If you have not created a `mod.json` folder yet, start with [Your First Lua Mod](../getting_started/first_mod.md).
 
-<div class="api-jump-list"><a href="#1-difficulty-ng-rework">1. Difficulty / NG+ Rework</a><a href="#2-custom-class-with-gon-and-class-hooks">2. Custom Class</a><a href="#3-discount-house-shop-items">3. Shop Discounts</a><a href="#4-breedcontrol-cattery-filter">4. BreedControl Filter</a><a href="#5-menu-button-hotkey-timer-and-combat-speed">5. Menu Button, Hotkey &amp; Speed</a><a href="#6-cheat-death-passive">6. Cheat-Death Passive</a></div>
+<div class="api-jump-list"><a href="#1-difficulty-ng-rework">1. Difficulty / NG+ Rework</a><a href="#2-custom-class-with-gon-and-class-hooks">2. Custom Class</a><a href="#3-discount-house-shop-items">3. Shop Discounts</a><a href="#4-breedcontrol-cattery-filter">4. BreedControl Filter</a><a href="#5-menu-button-hotkey-timer-and-combat-speed">5. Menu Button, Hotkey &amp; Speed</a><a href="#6-cheat-death-passive">6. Cheat-Death Passive</a><a href="#7-native-flashswf-ui-panel-and-confirm-dialog">7. Native Flash/SWF UI Panel</a></div>
 
 ## 1. Difficulty / NG+ Rework
 
@@ -158,5 +158,50 @@ mod.prefix("combat.characterDie", function(ctx)
         ctx.cancel()
         mew.ui.toast(ctx.actor .. " defied death with 5 HP!")
     end
+end)
+```
+
+## 7. Native Flash/SWF UI Panel and Confirm Dialog
+
+Build player-facing panels, input forms, and native `YesNoPrompt` confirmation modals directly inside Mewgenics's Flash/SWF renderer using [`mew.ui.swf.upsertPanel`](ui_audio_input.md#mew-ui-swf-upsertpanel), [`mew.ui.swf.onPanelAction`](ui_audio_input.md#mew-ui-swf-onpanelaction), and [`mew.ui.swf.confirm`](ui_audio_input.md#mew-ui-swf-confirm):
+
+```lua
+local PANEL_ID = "my_mod_control_panel"
+
+mew.ui.swf.onPanelAction(PANEL_ID, function(widgetId, payload)
+    if widgetId == "btn_apply" or payload.submitted then
+        local note = payload.note or ""
+        mew.ui.swf.confirm("Apply note: " .. note .. "?", function()
+            mew.ui.swf.toast("Saved: " .. note, 2500, 2)
+            mew.ui.swf.hidePanel(PANEL_ID)
+        end)
+    elseif widgetId == "btn_close" then
+        mew.ui.swf.hidePanel(PANEL_ID)
+    end
+end)
+
+mew.input.onKey("Ctrl+Shift+U", function()
+    if mew.ui.swf.isPanelVisible(PANEL_ID) then
+        mew.ui.swf.hidePanel(PANEL_ID)
+        return
+    end
+    mew.ui.swf.upsertPanel(PANEL_ID, {
+        title = "Mod Controls",
+        anchor = "bottom_right",
+        theme = "dark",
+        width = 400,
+        closable = true,
+        widgets = {
+            { type = "text", id = "info", label = "Native Flash/SWF panel (no external window)." },
+            { type = "input_text", id = "note", label = "Note", placeholder = "Type a note...", value = "" },
+            {
+                type = "row",
+                children = {
+                    { type = "button", id = "btn_apply", label = "Apply", accent = true },
+                    { type = "button", id = "btn_close", label = "Close" },
+                },
+            },
+        },
+    })
 end)
 ```

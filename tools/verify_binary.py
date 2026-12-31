@@ -30,7 +30,20 @@ HOOK_DB_PATH = os.path.join(REPO_ROOT, "hook_database.json")
 
 KNOWN_BUILDS = {
     "4127CD6A792AE528BCA6F65A8873DD61789591937D87656C2B586A5E30EB77EA": "v1.1.21239 (Steam buildid 25143593, Sep 2026)",
+    "75FD129BD50CB7FC056530032F8846166795BAED48B3A0A745FC3E1DDB230428": "v1.2 beta (Steam buildid 27561992, Dec 2026)",
 }
+
+RTTI_COMPONENT_CLASSES = [
+    ("House",         ".?AVHouse@glaiel@@"),
+    ("MainMenu",      ".?AVMainMenu@glaiel@@"),
+    ("MewDirector",   ".?AVMewDirector@glaiel@@"),
+    ("TacticsObject", ".?AVTacticsObject@glaiel@@"),
+    ("TurnControl",   ".?AVTurnControl@glaiel@@"),
+    ("Passive",       ".?AVPassive@glaiel@@"),
+    ("Status",        ".?AVStatus@glaiel@@"),
+    ("Level",         ".?AVLevel@glaiel@@"),
+    ("PauseMenu",     ".?AVPauseMenu@glaiel@@"),
+]
 
 DEFAULT_STEAM_PATHS = [
     r"C:\Program Files (x86)\Steam\steamapps\common\Mewgenics\Mewgenics.exe",
@@ -113,10 +126,20 @@ def looks_like_fn_start(buf: bytes, off: int) -> bool:
         return True                                     # frameless leaf mov reg, [rcx+disp]
     if b0 in (0x80, 0x83) and b1 in (0x79, 0xB9):
         return True                                     # frameless leaf cmp [rcx+disp], imm
+    if (
+        off + 5 <= len(buf)
+        and b0 == 0x48
+        and b1 == 0x85
+        and (b2 & 0xC0) == 0xC0
+        and (b3 in (0x74, 0x75) or (b3 == 0x0F and buf[off + 4] in (0x84, 0x85)))
+    ):
+        return True                                     # shrink-wrapped test r64, r64; jz/jnz
     if b0 == 0x33 and (b1 & 0xC0) == 0xC0:
         return True                                     # xor r32, r32
     if b0 in (0xB8, 0xB0, 0xE9):
         return True                                     # mov eax/al, imm / jmp rel32
+    if b0 == 0xF3 and b1 == 0x0F and b2 == 0x10:
+        return True                                     # movss xmm, [rip+disp] (leaf float funcs)
     return False
 
 
@@ -158,25 +181,95 @@ def scan_signature(text: bytes, text_va: int, pattern: str) -> list[int]:
     if not bs or not mask[0]:
         raise ValueError(f"Signature must begin with a concrete byte: {pattern!r}")
     n = len(bs)
-    b0 = bytes([bs[0]])
+
+    # Anchor on the longest contiguous run of concrete bytes for fast C-level bytes.find().
+    best_start, best_len = 0, 1
+    cur_start, cur_len = 0, 0
+    for i, m in enumerate(mask):
+        if m:
+            if cur_len == 0:
+                cur_start = i
+            cur_len += 1
+            if cur_len > best_len:
+                best_start, best_len = cur_start, cur_len
+        else:
+            cur_len = 0
+    anchor = bytes(bs[best_start:best_start + best_len])
+
     hits = []
-    start = 0
     limit = len(text) - n
+    search_pos = best_start
+    search_end = len(text) - (n - best_start) + best_len
     while True:
-        idx = text.find(b0, start, limit)
+        a_idx = text.find(anchor, search_pos, search_end)
+        if a_idx < 0:
+            break
+        idx = a_idx - best_start
+        if 0 <= idx <= limit:
+            ok = True
+            for j in range(n):
+                if (j < best_start or j >= best_start + best_len) and mask[j] and text[idx + j] != bs[j]:
+                    ok = False
+                    break
+            if ok:
+                hits.append(text_va + idx)
+                if len(hits) > 5:
+                    break
+        search_pos = a_idx + 1
+    return hits
+
+
+def resolve_rtti_type_id(
+    data_sec: bytes,
+    d_va: int,
+    rdata: bytes,
+    r_va: int,
+    text: bytes,
+    t_va: int,
+    image_base: int,
+    rtti_name: str,
+) -> int | None:
+    """Resolve MSVC x64 RTTI Component TypeID via .data TypeDescriptor -> .rdata COL -> vtable[1] B8 imm32 C3."""
+    needle = rtti_name.encode("ascii") + b"\0"
+    d_idx = data_sec.find(needle)
+    if d_idx < 0x10:
+        return None
+    td_rva = d_va + d_idx - 0x10
+    td_bytes = struct.pack("<I", td_rva)
+
+    found: set[int] = set()
+    pos = 0
+    while True:
+        idx = rdata.find(td_bytes, pos)
         if idx < 0:
             break
-        ok = True
-        for j in range(1, n):
-            if mask[j] and text[idx + j] != bs[j]:
-                ok = False
-                break
-        if ok:
-            hits.append(text_va + idx)
-            if len(hits) > 5:
-                break
-        start = idx + 1
-    return hits
+        col_off = idx - 0x0C
+        if col_off >= 0 and col_off % 4 == 0 and col_off + 24 <= len(rdata):
+            sig, offset, cd_off, p_td, _p_cd, p_self = struct.unpack_from("<IIIIII", rdata, col_off)
+            col_rva = r_va + col_off
+            if sig == 1 and offset == 0 and cd_off == 0 and p_td == td_rva and p_self == col_rva:
+                col_va_bytes = struct.pack("<Q", image_base + col_rva)
+                vpos = 0
+                while True:
+                    vidx = rdata.find(col_va_bytes, vpos)
+                    if vidx < 0:
+                        break
+                    if vidx % 8 == 0 and vidx + 24 <= len(rdata):
+                        slot1_va = struct.unpack_from("<Q", rdata, vidx + 16)[0]
+                        slot1_rva = slot1_va - image_base
+                        t_off = slot1_rva - t_va
+                        if 0 <= t_off and t_off + 6 <= len(text):
+                            if text[t_off] == 0xE9 and t_off + 5 <= len(text):
+                                rel = struct.unpack_from("<i", text, t_off + 1)[0]
+                                t_off = (slot1_rva + 5 + rel) - t_va
+                            if 0 <= t_off and t_off + 6 <= len(text):
+                                if text[t_off] == 0xB8 and text[t_off + 5] == 0xC3:
+                                    found.add(struct.unpack_from("<i", text, t_off + 1)[0])
+                                elif text[t_off:t_off + 3] == b"\x33\xC0\xC3":
+                                    found.add(0)
+                    vpos = vidx + 8
+        pos = idx + 4
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def parse_resolver_catalog(cs_path: str):
@@ -308,6 +401,16 @@ def main():
         else:
             sentinels[label] = {"found": False, "xrefs": []}
 
+    # Verify MSVC x64 RTTI Component TypeIDs (.data -> .rdata COL -> vtable[1])
+    rtti_type_ids = {}
+    if ".data" in secs:
+        d_va, _d_vs, d_rp, d_rs = secs[".data"]
+        data_sec = data[d_rp:d_rp + d_rs]
+        for label, mangled in RTTI_COMPONENT_CLASSES:
+            rtti_type_ids[label] = resolve_rtti_type_id(
+                data_sec, d_va, rdata, r_va, text, t_va, pe["image_base"], mangled
+            )
+
     verified_date = datetime.date.today().isoformat()
     build_label = KNOWN_BUILDS.get(sha256, "unknown build")
     summary = {
@@ -322,6 +425,7 @@ def main():
         "scanned": {"anchors": len(anchors), "signatures": len(signatures)},
         "passed": len(results) - failed,
         "total": len(results),
+        "rtti_type_ids": rtti_type_ids,
         "hooks": {
             r["key"]: {
                 "rva": f"0x{r['rva']:X}" if r["rva"] is not None else None,
@@ -360,6 +464,12 @@ def main():
         for label, info in sentinels.items():
             tag = "HIT " if info["found"] and info["xrefs"] else "MISS"
             print(f"  [{tag}] {label:22} xrefs={info['xrefs']}")
+        if rtti_type_ids:
+            print("\nMSVC x64 RTTI Component TypeIDs:")
+            for label, tid in rtti_type_ids.items():
+                tag = "OK  " if tid is not None else "MISS"
+                tid_s = f"{tid} (0x{tid:X})" if tid is not None else "unresolved"
+                print(f"  [{tag}] {label:22} TypeID={tid_s}")
         print(f"\nResult: {summary['passed']}/{summary['total']} resolved and prologue-validated.")
         if args.write_db:
             print(f"Wrote {HOOK_DB_PATH}")

@@ -166,18 +166,22 @@ IronClaw {
 local applied = mew.gon.applyLive()
 
 -- Inspect any loaded GON tree as a Lua table
+-- (on v1.2 beta "Butch Jobs", also supports `butch_quest_config` and `butch_quest_rewards`)
 local clsTree = mew.gon.get("data/classes/classes.gon", 3)
 
 -- Register a v1.2 unnamed movieclip SWF extension
 mew.assets.appendSwf("my_mod_icons.swf|42")
 ```
 
-## 4. External Mod Compatibility & Multiplayer Safety
+!!! note "Mewgenics `v1.2` beta (`butch_quest_config` / `butch_quest_rewards`)"
+    Mewgenics `v1.2` beta ("Butch Jobs") preserves all 14 vanilla base classes and existing `SpawnDatabase` GON tables while appending `butch_quest_config` and `butch_quest_rewards`. Both new tables are automatically indexed by `mew.gon.get(...)` and live GON patching when running on `v1.2+`.
 
-External `.gon` and `.swf` custom classes installed through Mewtator, `-modpaths`, `Scratchpost`, or official DLC work automatically with zero Lua rewrite. ModTheMew discovers them live at startup and keeps multiplayer sessions safe from mismatched mod lists:
+## 4. External Mod Compatibility & Cat Validation
 
-- **Matchmaking pool isolation (`contentHash`):** Players running only base classes receive `"vanilla"`. Players with one or more external `.gon` or Lua custom classes receive a `"modded:<hash>"` fingerprint. Quick Match, Rooms (`409 CONTENT_MISMATCH`), and Prestige Gauntlet automatically pair matching mod sets so vanilla players never crash from unknown collars.
-- **Pre-spawn cat validation (`validateCat`):** Before spawning any remote cat in VS, Co-op, or Gauntlet, ModTheMew checks whether its collar, abilities, passives, and items are installed locally:
+External `.gon` and `.swf` custom classes installed through Mewtator, `-modpaths`, `Scratchpost`, or official DLC work automatically with zero Lua rewrite. ModTheMew discovers them live at startup and exposes validation helpers consumed by mods and companion plugins such as `ModTheMew-MP`:
+
+- **Content fingerprint (`contentHash`):** Players running only base classes receive `"vanilla"`. Players with one or more external `.gon` or Lua custom classes receive a deterministic `"modded:<hash>"` fingerprint that companion multiplayer plugins use to keep vanilla and modded sessions isolated.
+- **Pre-spawn cat validation (`validateCat`):** Before spawning any serialized cat blob, call `mew.classes.validateCat` to verify whether its collar, abilities, passives, and items are installed locally:
 
 ```lua
 local scan = mew.classes.scan()

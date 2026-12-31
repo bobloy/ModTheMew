@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -14,19 +16,146 @@ namespace ModTheMew;
 ///
 /// Protocol: single UTF-8 line request -> single UTF-8 JSON line response.
 /// Accepts either `VERB [jsonOrPositionalArg]` or a JSON envelope `{"cmd":"...","args":{...}}`:
-///   PING | STATUS | BUTTONS | CLICK | EVAL | ERRORS | LOG | QUIT
-///   MENU_STATE | OPEN_VS_ARENA | LEAVE_VS_ARENA | SCRIPT_EDITOR | LOBBY_BANNER
-///   VS_MATCH_STATE | MATCHMAKER_STATUS | MATCHMAKER_SET_SERVER | MATCHMAKER_QUICKMATCH
-///   MATCHMAKER_CREATE_ROOM | MATCHMAKER_JOIN_ROOM | MATCHMAKER_CANCEL | MATCHMAKER_DISCONNECT
+///   PING | STATUS | OVERLAY_STATUS | OVERLAY_PANEL | BUTTONS | CLICK | EVAL | ERRORS | LOG | QUIT | SCRIPT_EDITOR
+/// Supports ABI v3 pluggable prefix handlers (`RegisterHandler` / `UnregisterHandler`)
+/// dispatched before built-in handlers (used by native plugins such as `ModTheMewMP.dll`).
 /// </summary>
-public static class DevRpc
+public static unsafe class DevRpc
 {
+    private sealed class NativeRpcHandler
+    {
+        public string Prefix = "";
+        public nint CallbackPtr; // int (__cdecl *)(const char* cmd, const char* arg, char* outBuf, int outCap, void* userData)
+        public nint UserData;
+    }
+
+    private static readonly object _handlerLock = new();
+    private static readonly List<NativeRpcHandler> _nativeHandlers = new();
+
     private static TcpListener? _listener;
     private static volatile bool _running;
     private static int _port = 19429;
 
     public static bool IsRunning => _running;
     public static int Port => _port;
+
+    /// <summary>
+    /// Register an ABI v3 DevRpc prefix handler dispatched before built-in handlers.
+    /// Returns `0` (`MTM_OK`) on success or `-1` (`MTM_ERR_INVALID_ARG`) on invalid arguments.
+    /// </summary>
+    public static int RegisterHandler(string prefix, nint callbackPtr, nint userData)
+    {
+        if (string.IsNullOrWhiteSpace(prefix) || callbackPtr == 0)
+            return -1; // MTM_ERR_INVALID_ARG
+
+        string norm = NormalizeVerb(prefix);
+        if (string.IsNullOrEmpty(norm))
+            return -1;
+
+        lock (_handlerLock)
+        {
+            for (int i = 0; i < _nativeHandlers.Count; i++)
+            {
+                if (string.Equals(_nativeHandlers[i].Prefix, norm, StringComparison.Ordinal))
+                {
+                    _nativeHandlers[i].CallbackPtr = callbackPtr;
+                    _nativeHandlers[i].UserData = userData;
+                    return 0;
+                }
+            }
+
+            _nativeHandlers.Add(new NativeRpcHandler
+            {
+                Prefix = norm,
+                CallbackPtr = callbackPtr,
+                UserData = userData,
+            });
+            // Longest prefix matches first
+            _nativeHandlers.Sort((a, b) => b.Prefix.Length.CompareTo(a.Prefix.Length));
+        }
+
+        ModTheMewCore.Log($"[DevRpc] Registered native RPC handler for prefix '{norm}'");
+        return 0; // MTM_OK
+    }
+
+    /// <summary>
+    /// Unregister an ABI v3 DevRpc prefix handler.
+    /// Returns `0` (`MTM_OK`), `-1` (`MTM_ERR_INVALID_ARG`), or `-7` (`MTM_ERR_NOT_FOUND`).
+    /// </summary>
+    public static int UnregisterHandler(string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix))
+            return -1;
+
+        string norm = NormalizeVerb(prefix);
+        lock (_handlerLock)
+        {
+            for (int i = 0; i < _nativeHandlers.Count; i++)
+            {
+                if (string.Equals(_nativeHandlers[i].Prefix, norm, StringComparison.Ordinal))
+                {
+                    _nativeHandlers.RemoveAt(i);
+                    return 0;
+                }
+            }
+        }
+        return -7; // MTM_ERR_NOT_FOUND
+    }
+
+    private static bool TryDispatchNativeHandlers(string verb, string effectiveArg, out string response)
+    {
+        response = "";
+        NativeRpcHandler[]? snapshot = null;
+        lock (_handlerLock)
+        {
+            if (_nativeHandlers.Count == 0) return false;
+            List<NativeRpcHandler>? matches = null;
+            for (int i = 0; i < _nativeHandlers.Count; i++)
+            {
+                var h = _nativeHandlers[i];
+                if (verb.StartsWith(h.Prefix, StringComparison.Ordinal))
+                {
+                    matches ??= new List<NativeRpcHandler>();
+                    matches.Add(h);
+                }
+            }
+            if (matches != null) snapshot = matches.ToArray();
+        }
+        if (snapshot == null || snapshot.Length == 0) return false;
+
+        byte[] cmdUtf8 = Encoding.UTF8.GetBytes(verb + "\0");
+        byte[] argUtf8 = Encoding.UTF8.GetBytes((effectiveArg ?? "") + "\0");
+        const int outCap = 65536;
+        byte[] outBuf = new byte[outCap];
+
+        fixed (byte* pCmd = cmdUtf8)
+        fixed (byte* pArg = argUtf8)
+        fixed (byte* pOut = outBuf)
+        {
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                pOut[0] = 0;
+                try
+                {
+                    int rc = ((delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, nint, int>)snapshot[i].CallbackPtr)(
+                        pCmd, pArg, pOut, outCap, snapshot[i].UserData);
+                    if (rc >= 0)
+                    {
+                        int len = 0;
+                        while (len < outCap && pOut[len] != 0) len++;
+                        string text = len > 0 ? Encoding.UTF8.GetString(outBuf, 0, len).Replace("\r", "").Replace("\n", " ").Trim() : "";
+                        response = string.IsNullOrEmpty(text) ? "{\"ok\":true}" : text;
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ModTheMewCore.Log($"[DevRpc] Native handler '{snapshot[i].Prefix}' error: {ex.Message}");
+                }
+            }
+        }
+        return false;
+    }
 
     public static void StartIfEnabled()
     {
@@ -166,31 +295,29 @@ public static class DevRpc
                 }
             }
 
+            string nativeArg = !string.IsNullOrEmpty(arg)
+                ? arg
+                : (hasJson ? jsonPrimary.GetRawText() : "");
+            if (TryDispatchNativeHandlers(verb, nativeArg, out string nativeResp))
+                return nativeResp;
+
             return verb switch
             {
-                "PING"                  => "{\"ok\":true,\"version\":\"0.11.0\"}",
-                "STATUS"                => BuildStatusJson(),
-                "BUTTONS"               => BuildButtonsJson(),
-                "CLICK"                 => HandleClick(arg, hasJson, jsonPrimary, jsonFallback),
-                "EVAL"                  => HandleEval(arg, hasJson, jsonPrimary, jsonFallback),
-                "ERRORS"                => BuildErrorsJson(),
-                "LOG"                   => BuildLogJson(arg, hasJson, jsonPrimary, jsonFallback),
-                "QUIT"                  => HandleQuit(),
-                "MENU_STATE"            => BuildMenuStateResponse(),
-                "OPEN_VS_ARENA"         => HandleOpenVsArena(arg, hasJson, jsonPrimary, jsonFallback),
-                "LEAVE_VS_ARENA"        => HandleLeaveVsArena(),
-                "SCRIPT_EDITOR"         => HandleScriptEditor(arg, hasJson, jsonPrimary, jsonFallback),
-                "LOBBY_BANNER"          => HandleLobbyBanner(arg, hasJson, jsonPrimary, jsonFallback),
-                "VS_MATCH_STATE"        => BuildVsMatchStateJson(),
-                "MATCHMAKER_STATUS"     => BuildMatchmakerStatusJson(),
-                "MATCHMAKER_SET_SERVER" => HandleMatchmakerSetServer(arg, hasJson, jsonPrimary, jsonFallback),
-                "MATCHMAKER_QUICKMATCH" => HandleMatchmakerQuickMatch(arg, hasJson, jsonPrimary, jsonFallback),
-                "MATCHMAKER_CREATE_ROOM"=> HandleMatchmakerCreateRoom(arg, hasJson, jsonPrimary, jsonFallback),
-                "MATCHMAKER_JOIN_ROOM"  => HandleMatchmakerJoinRoom(arg, hasJson, jsonPrimary, jsonFallback),
-                "MATCHMAKER_SPECTATE"   => HandleMatchmakerSpectate(arg, hasJson, jsonPrimary, jsonFallback),
-                "MATCHMAKER_CANCEL"     => HandleMatchmakerCancel(),
-                "MATCHMAKER_DISCONNECT" => HandleMatchmakerDisconnect(),
-                _                       => $"{{\"ok\":false,\"error\":\"unknown verb: {Esc(verb)}\"}}",
+                "PING"           => "{\"ok\":true,\"version\":\"0.11.0\"}",
+                "STATUS"         => BuildStatusJson(),
+                "OVERLAY_STATUS" => BuildOverlayStatusJson(),
+                "OVERLAY_PANEL"  => HandleOverlayPanel(arg, hasJson, jsonPrimary, jsonFallback),
+                "SWF_UI_STATUS"  => BuildSwfStatusJson(),
+                "SWF_CONFIRM"    => HandleSwfConfirm(arg, hasJson, jsonPrimary, jsonFallback),
+                "SWF_LOAD"       => HandleSwfLoad(arg, hasJson, jsonPrimary, jsonFallback),
+                "BUTTONS"        => BuildButtonsJson(),
+                "CLICK"          => HandleClick(arg, hasJson, jsonPrimary, jsonFallback),
+                "EVAL"           => HandleEval(arg, hasJson, jsonPrimary, jsonFallback),
+                "ERRORS"         => BuildErrorsJson(),
+                "LOG"            => BuildLogJson(arg, hasJson, jsonPrimary, jsonFallback),
+                "QUIT"           => HandleQuit(),
+                "SCRIPT_EDITOR"  => HandleScriptEditor(arg, hasJson, jsonPrimary, jsonFallback),
+                _                => $"{{\"ok\":false,\"error\":\"unknown verb: {Esc(verb)}\"}}",
             };
         }
         catch (Exception ex)
@@ -214,96 +341,195 @@ public static class DevRpc
         int modsLoaded = 0;
         foreach (var m in ModRegistry.Mods) if (m.Status == "loaded") modsLoaded++;
 
-        ulong boardHash = SyncEngine.ComputeBoardHash(out int combatants);
-        string rngHash = SyncEngine.ComputeRngHashHex();
-        var counts = VsHooks.GetCounts();
+        var counts = CoreCombatUtil.GetTurnCounts();
+        int combatants = CombatHooks.GetCachedFighterCount();
         var buttons = UiAutomation.GetLiveButtons();
 
         return "{" +
             $"\"ok\":true,\"version\":\"0.11.0\"," +
+            $"\"isV12OrNewer\":{(GameResolver.IsV12OrNewer ? "true" : "false")}," +
+            $"\"sceneCreateMainMenuTakesEntity\":{(GameResolver.SceneCreateMainMenuTakesEntity ? "true" : "false")}," +
             $"\"contentHash\":\"{Esc(ClassRegistry.ContentHash)}\"," +
             $"\"customClassCount\":{ClassRegistry.GetCustomClasses().Length}," +
-            $"\"arenaPreset\":\"{Esc(ArenaMapLoader.ActivePresetName)}\"," +
             $"\"resolverOk\":{resOk},\"resolverResolved\":{resOk},\"resolverTotal\":{resTotal}," +
             $"\"phase5Hooks\":{Phase5Hooks.InstalledCount}," +
             $"\"sdkHooks\":{ModSdkExtensions.InstalledCount}," +
-            $"\"vsArenaInstalled\":{(VsArena.IsInstalled ? "true" : "false")}," +
             $"\"gonInjectorInstalled\":{(GonInjector.Installed ? "true" : "false")}," +
-            $"\"inVsBattle\":{(InGameMenu.IsInVsBattle ? "true" : "false")}," +
-            $"\"titleButtonInjected\":{(InGameMenu.TitleButtonInjected ? "true" : "false")}," +
-            $"\"lobbyReady\":{(LobbyBridge.IsReady ? "true" : "false")}," +
-            $"\"lobbyVisible\":{(LobbyBridge.IsVisible ? "true" : "false")}," +
             $"\"mewUiAvailable\":{(MewUiBridge.IsAvailable ? "true" : "false")}," +
-            $"\"steamP2pAvailable\":{(SteamP2pTransport.IsSteamAvailable ? "true" : "false")}," +
             $"\"nativePluginCount\":{CoreBridge.GetBootPluginCount()}," +
             $"\"nativeHookCount\":{CoreBridge.GetBootHookCount()}," +
             $"\"modsLoaded\":{modsLoaded},\"modsTotal\":{ModRegistry.Mods.Count}," +
             $"\"apis\":{ModRegistry.ApiOwners.Count}," +
-            $"\"activeTurn\":\"{Esc(VsHooks.ActiveTurnTaker)}\"," +
+            $"\"activeScene\":\"{Esc(CoreThread.ActiveScene)}\"," +
+            $"\"activeTurn\":\"{Esc(CoreCombatUtil.ActiveTurnTaker)}\"," +
             $"\"combatants\":{combatants}," +
-            $"\"boardHash\":\"{boardHash:X16}\"," +
-            $"\"rngHash\":\"{rngHash}\"," +
-            $"\"rngIso\":{(SyncEngine.RngIsolationEnabled ? "true" : "false")}," +
-            $"\"aimIso\":{(SyncEngine.AimIsolationEnabled ? "true" : "false")}," +
             $"\"turns\":{counts.begin},\"enqueued\":{counts.enqueue},\"canceled\":{counts.canceled}," +
-            $"\"net\":\"{Esc(VsTransport.StatusSummary())}\"," +
             $"\"hudVisible\":{(HudBridge.IsVisible ? "true" : "false")}," +
-            $"\"mainTick\":{(VsHooks.HasMainThreadTick ? "true" : "false")}," +
+            $"\"lobbyVisible\":{(HudBridge.IsLobbyVisible ? "true" : "false")}," +
+            $"\"overlayAvailable\":{(HudBridge.OverlayAvailable ? "true" : "false")}," +
+            $"\"swfUiAvailable\":{(NativeSwfUi.IsAvailable ? "true" : "false")}," +
+            $"\"swfActivePanels\":{NativeSwfUi.ActivePanelCount}," +
+            $"\"mainTick\":{(CoreThread.HasMainThreadTick ? "true" : "false")}," +
             $"\"buttonCount\":{buttons.Count}," +
             $"\"errorCount\":{UiAutomation.ErrorCount}" +
             "}";
     }
 
-    private static string BuildMenuJson()
+    private static string BuildOverlayStatusJson()
     {
-        string raw = InGameMenu.GetMenuStateJson();
-        if (!string.IsNullOrEmpty(raw) && raw.EndsWith('}') && !raw.Contains("\"lastError\"", StringComparison.Ordinal))
-        {
-            return raw.Substring(0, raw.Length - 1) + $",\"lastError\":\"{Esc(InGameMenu.LastError)}\"}}";
-        }
-        return raw;
+        return "{" +
+            "\"ok\":true," +
+            $"\"overlayAvailable\":{(HudBridge.OverlayAvailable ? "true" : "false")}," +
+            $"\"swfUiAvailable\":{(NativeSwfUi.IsAvailable ? "true" : "false")}," +
+            $"\"swfSceneAlive\":{(NativeSwfUi.IsSceneAlive ? "true" : "false")}," +
+            $"\"swfActivePanels\":{NativeSwfUi.ActivePanelCount}," +
+            $"\"swfActiveToasts\":{NativeSwfUi.ActiveToastCount}," +
+            $"\"swfLobbyVisible\":{(NativeSwfLobby.IsSwfVisible ? "true" : "false")}," +
+            $"\"hudVisible\":{(HudBridge.IsVisible ? "true" : "false")}," +
+            $"\"lobbyVisible\":{(HudBridge.IsLobbyVisible ? "true" : "false")}" +
+            "}";
     }
 
-    private static string BuildMenuStateResponse()
-        => $"{{\"ok\":true,\"menu\":{BuildMenuJson()}}}";
-
-    private static string HandleOpenVsArena(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
+    private static string BuildSwfStatusJson()
     {
-        bool showLobby = true;
-        if (hasJson)
-        {
-            showLobby = GetJsonBool(hasJson, primary, fallback, "showLobby", true);
-            if (GetJsonBool(hasJson, primary, fallback, "noLobby", false))
-                showLobby = false;
-        }
-        else if (!string.IsNullOrWhiteSpace(arg))
-        {
-            if (arg.Contains("--no-lobby", StringComparison.OrdinalIgnoreCase))
-                showLobby = false;
-            else
-                showLobby = ParseLooseBool(arg, true);
-        }
-
-        bool ok = InGameMenu.RequestOpenVsArena(showLobby);
-        if (ok && InGameMenu.HasDirector && !InGameMenu.IsInVsBattle)
-        {
-            long deadline = Environment.TickCount64 + 1500;
-            while (Environment.TickCount64 < deadline && !InGameMenu.IsInVsBattle)
-                Thread.Sleep(15);
-        }
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"menu\":{BuildMenuJson()}}}";
+        var snap = NativeSwfUi.GetStatusSnapshot();
+        snap["ok"] = true;
+        return ModStorage.ToJson(snap, indented: false);
     }
 
-    private static string HandleLeaveVsArena()
+    private static string HandleSwfConfirm(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
     {
-        bool ok = InGameMenu.RequestLeaveVsArena();
-        if (ok && InGameMenu.IsInVsBattle)
+        string prompt = hasJson
+            ? GetJsonString(hasJson, primary, fallback, "prompt",
+                GetJsonString(hasJson, primary, fallback, "text", ""))
+            : arg;
+        if (string.IsNullOrWhiteSpace(prompt))
+            return "{\"ok\":false,\"error\":\"SWF_CONFIRM requires prompt text\"}";
+        string? yesLbl = hasJson ? GetJsonString(hasJson, primary, fallback, "yesLabel", "") : null;
+        string? noLbl = hasJson ? GetJsonString(hasJson, primary, fallback, "noLabel", "") : null;
+        bool ok = NativeSwfUi.ShowConfirm(prompt, null,
+            string.IsNullOrWhiteSpace(yesLbl) ? null : yesLbl,
+            string.IsNullOrWhiteSpace(noLbl) ? null : noLbl);
+        return $"{{\"ok\":{(ok ? "true" : "false")},\"available\":{(NativeSwfUi.IsAvailable ? "true" : "false")}}}";
+    }
+
+    private static string HandleSwfLoad(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
+    {
+        string path = hasJson
+            ? GetJsonString(hasJson, primary, fallback, "path",
+                GetJsonString(hasJson, primary, fallback, "swf", ""))
+            : arg;
+        if (string.IsNullOrWhiteSpace(path))
+            return "{\"ok\":false,\"error\":\"SWF_LOAD requires swf path\"}";
+        int id = NativeSwfUi.LoadSwf(path.Trim(), "devrpc");
+        return $"{{\"ok\":{(id > 0 ? "true" : "false")},\"id\":{id},\"path\":\"{Esc(path.Trim())}\"}}";
+    }
+
+    private static string HandleOverlayPanel(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
+    {
+        if (!hasJson)
+            return "{\"ok\":false,\"error\":\"OVERLAY_PANEL requires a JSON object with op\"}";
+
+        string op = GetJsonString(hasJson, primary, fallback, "op",
+            GetJsonString(hasJson, primary, fallback, "action", "")).Trim().ToLowerInvariant();
+        string panelId = GetJsonNonEmptyString(hasJson, primary, fallback, "id",
+            GetJsonNonEmptyString(hasJson, primary, fallback, "panelId", ""));
+
+        switch (op)
         {
-            long deadline = Environment.TickCount64 + 1500;
-            while (Environment.TickCount64 < deadline && InGameMenu.IsInVsBattle)
-                Thread.Sleep(15);
+            case "upsert":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL upsert requires id\"}";
+                string specJson = "";
+                if (TryLookupJson(hasJson, primary, fallback, "spec", out var specEl) ||
+                    TryLookupJson(hasJson, primary, fallback, "specJson", out specEl))
+                {
+                    specJson = specEl.ValueKind == JsonValueKind.String
+                        ? (specEl.GetString() ?? "")
+                        : specEl.GetRawText();
+                }
+                if (string.IsNullOrWhiteSpace(specJson))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL upsert requires spec object or JSON string\"}";
+                bool ok = HudBridge.OverlayUpsertPanel(panelId, specJson);
+                return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"upsert\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+            }
+            case "show":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL show requires id\"}";
+                bool ok = HudBridge.OverlaySetPanelVisible(panelId, true);
+                return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"show\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+            }
+            case "hide":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL hide requires id\"}";
+                bool ok = HudBridge.OverlaySetPanelVisible(panelId, false);
+                return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"hide\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+            }
+            case "set_visible":
+            case "setvisible":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL set_visible requires id\"}";
+                bool vis = GetJsonBool(hasJson, primary, fallback, "visible", true);
+                bool ok = HudBridge.OverlaySetPanelVisible(panelId, vis);
+                return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"set_visible\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+            }
+            case "visible":
+            case "is_visible":
+            case "isvisible":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL visible requires id\"}";
+                if (op == "visible" && TryLookupJson(hasJson, primary, fallback, "visible", out _))
+                {
+                    bool vis = GetJsonBool(hasJson, primary, fallback, "visible", true);
+                    bool ok = HudBridge.OverlaySetPanelVisible(panelId, vis);
+                    return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"visible\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+                }
+                return $"{{\"ok\":true,\"op\":\"visible\",\"id\":\"{Esc(panelId)}\",\"visible\":{(HudBridge.OverlayIsPanelVisible(panelId) ? "true" : "false")}}}";
+            }
+            case "remove":
+            {
+                if (string.IsNullOrEmpty(panelId))
+                    return "{\"ok\":false,\"error\":\"OVERLAY_PANEL remove requires id\"}";
+                bool ok = HudBridge.OverlayRemovePanel(panelId);
+                return $"{{\"ok\":{(ok ? "true" : "false")},\"op\":\"remove\",\"id\":\"{Esc(panelId)}\"}}";
+            }
+            case "toast":
+            {
+                string text = GetJsonString(hasJson, primary, fallback, "text",
+                    GetJsonString(hasJson, primary, fallback, "message", ""));
+                int durationMs = GetJsonInt(hasJson, primary, fallback, "durationMs", 3500);
+                int kind = GetJsonInt(hasJson, primary, fallback, "kind", 3);
+                ModSdkExtensions.ShowToast(text, durationMs, kind);
+                return $"{{\"ok\":true,\"op\":\"toast\",\"overlayAvailable\":{(HudBridge.OverlayAvailable ? "true" : "false")}}}";
+            }
+            case "hud":
+            case "hud_show":
+            case "hud_hide":
+            {
+                bool vis = op == "hud_hide"
+                    ? false
+                    : (op == "hud_show" ? true : GetJsonBool(hasJson, primary, fallback, "visible", true));
+                HudBridge.SetVisible(vis);
+                return $"{{\"ok\":true,\"op\":\"hud\",\"hudVisible\":{(HudBridge.IsVisible ? "true" : "false")}}}";
+            }
+            case "lobby":
+            case "lobby_show":
+            case "lobby_hide":
+            {
+                bool vis = op == "lobby_hide"
+                    ? false
+                    : (op == "lobby_show" ? true : GetJsonBool(hasJson, primary, fallback, "visible", true));
+                HudBridge.SetLobbyVisible(vis);
+                return $"{{\"ok\":true,\"op\":\"lobby\",\"lobbyVisible\":{(HudBridge.IsLobbyVisible ? "true" : "false")}}}";
+            }
+            default:
+                return $"{{\"ok\":false,\"error\":\"unknown OVERLAY_PANEL op: {Esc(op)}\"}}";
         }
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"menu\":{BuildMenuJson()}}}";
     }
 
     private static string HandleScriptEditor(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
@@ -316,212 +542,6 @@ public static class DevRpc
 
         HudBridge.ScriptSetVisible(visible);
         return $"{{\"ok\":true,\"visible\":{(visible ? "true" : "false")}}}";
-    }
-
-    private static string HandleLobbyBanner(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string text;
-        int kind = 0;
-        if (hasJson)
-        {
-            text = GetJsonString(hasJson, primary, fallback, "text", "");
-            kind = GetJsonInt(hasJson, primary, fallback, "kind", GetJsonInt(hasJson, primary, fallback, "highlightKind", 0));
-        }
-        else
-        {
-            text = arg;
-        }
-
-        LobbyBridge.SetBanner(text, kind);
-        return "{\"ok\":true}";
-    }
-
-    private static string BuildVsMatchStateJson()
-    {
-        var st = VsArena.CurrentMatch;
-        bool active = st.Active;
-        bool matchOver = st.MatchOver;
-        bool isFrozen = VsArena.IsMatchFrozen;
-        bool isClearedIdle = VsArena.IsArenaClearedIdle;
-        bool shouldHaltTurns = VsArena.ShouldHaltTurns;
-        int winnerTeam = st.WinnerTeam;
-        int p1Alive = st.P1Alive;
-        int p2Alive = st.P2Alive;
-        int turnCount = VsHooks.GetCounts().begin;
-        int combatants = CombatHooks.GetCachedFighterCount();
-        string mode = st.Mode ?? "hotseat";
-        string arena = !string.IsNullOrEmpty(st.ArenaPreset) ? st.ArenaPreset : ArenaMapLoader.ActivePresetName;
-
-        return "{" +
-            "\"ok\":true," +
-            $"\"active\":{(active ? "true" : "false")}," +
-            $"\"matchOver\":{(matchOver ? "true" : "false")}," +
-            $"\"isFrozen\":{(isFrozen ? "true" : "false")}," +
-            $"\"isClearedIdle\":{(isClearedIdle ? "true" : "false")}," +
-            $"\"shouldHaltTurns\":{(shouldHaltTurns ? "true" : "false")}," +
-            $"\"winnerTeam\":{winnerTeam}," +
-            $"\"p1Alive\":{p1Alive}," +
-            $"\"p2Alive\":{p2Alive}," +
-            $"\"turnCount\":{turnCount}," +
-            $"\"combatants\":{combatants}," +
-            $"\"mode\":\"{Esc(mode)}\"," +
-            $"\"arena\":\"{Esc(arena)}\"" +
-            "}";
-    }
-
-    private static string BuildMatchmakerStatusJson()
-        => $"{{\"ok\":true,\"matchmaker\":{MatchmakerClient.GetStatusJson()},\"transportMode\":\"{Esc(VsTransport.Mode)}\",\"transportConnected\":{(VsTransport.IsConnected ? "true" : "false")}}}";
-
-    private static string HandleMatchmakerSetServer(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string url = hasJson
-            ? GetJsonString(hasJson, primary, fallback, "url", GetJsonString(hasJson, primary, fallback, "serverUrl", ""))
-            : arg;
-        MatchmakerClient.SetServerUrl(url);
-        return $"{{\"ok\":true,\"url\":\"{Esc(MatchmakerClient.GetServerUrl())}\"}}";
-    }
-
-    private static string HandleMatchmakerQuickMatch(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string mode = "vs_1v1";
-        string arena = "open_pit";
-        string playerName = "Player";
-        string? url = null;
-        string protocol = "modthemew";
-
-        if (hasJson)
-        {
-            mode = GetJsonNonEmptyString(hasJson, primary, fallback, "mode", mode);
-            arena = GetJsonNonEmptyString(hasJson, primary, fallback, "arena", arena);
-            playerName = GetJsonNonEmptyString(hasJson, primary, fallback, "playerName", playerName);
-            url = GetJsonNullableString(hasJson, primary, fallback, "url")
-                  ?? GetJsonNullableString(hasJson, primary, fallback, "serverUrl");
-            protocol = GetJsonNonEmptyString(hasJson, primary, fallback, "protocol", protocol);
-        }
-        else if (!string.IsNullOrWhiteSpace(arg))
-        {
-            string[] parts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 1) mode = parts[0];
-            if (parts.Length >= 2) arena = parts[1];
-            if (parts.Length >= 3) playerName = parts[2];
-            if (parts.Length >= 4) url = parts[3];
-            if (parts.Length >= 5) protocol = parts[4];
-        }
-
-        bool ok = MatchmakerClient.QuickMatch(mode, arena, playerName, url, protocol);
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"matchmaker\":{MatchmakerClient.GetStatusJson()}}}";
-    }
-
-    private static string HandleMatchmakerCreateRoom(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string mode = "vs_1v1";
-        string arena = "open_pit";
-        string playerName = "Player";
-        int maxPlayers = 2;
-        bool isPublic = true;
-        string? url = null;
-        string protocol = "modthemew";
-
-        if (hasJson)
-        {
-            mode = GetJsonNonEmptyString(hasJson, primary, fallback, "mode", mode);
-            arena = GetJsonNonEmptyString(hasJson, primary, fallback, "arena", arena);
-            playerName = GetJsonNonEmptyString(
-                hasJson, primary, fallback, "playerName",
-                GetJsonNonEmptyString(hasJson, primary, fallback, "hostName", playerName));
-            maxPlayers = GetJsonInt(hasJson, primary, fallback, "maxPlayers", maxPlayers);
-            isPublic = GetJsonBool(hasJson, primary, fallback, "isPublic", isPublic);
-            url = GetJsonNullableString(hasJson, primary, fallback, "url")
-                  ?? GetJsonNullableString(hasJson, primary, fallback, "serverUrl");
-            protocol = GetJsonNonEmptyString(hasJson, primary, fallback, "protocol", protocol);
-        }
-        else if (!string.IsNullOrWhiteSpace(arg))
-        {
-            string[] parts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 1) mode = parts[0];
-            if (parts.Length >= 2) arena = parts[1];
-            if (parts.Length >= 3) playerName = parts[2];
-            if (parts.Length >= 4 && int.TryParse(parts[3], out int mp)) maxPlayers = mp;
-            if (parts.Length >= 5) isPublic = ParseLooseBool(parts[4], true);
-            if (parts.Length >= 6) url = parts[5];
-            if (parts.Length >= 7) protocol = parts[6];
-        }
-
-        string code = MatchmakerClient.CreateRoom(mode, arena, playerName, maxPlayers, isPublic, url, protocol);
-        bool ok = !string.IsNullOrEmpty(code);
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"roomCode\":\"{Esc(code)}\",\"matchmaker\":{MatchmakerClient.GetStatusJson()}}}";
-    }
-
-    private static string HandleMatchmakerJoinRoom(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string roomCode = "";
-        string playerName = "Player";
-        string? url = null;
-        string protocol = "modthemew";
-
-        if (hasJson)
-        {
-            roomCode = GetJsonNonEmptyString(
-                hasJson, primary, fallback, "roomCode",
-                GetJsonNonEmptyString(hasJson, primary, fallback, "code", ""));
-            playerName = GetJsonNonEmptyString(hasJson, primary, fallback, "playerName", playerName);
-            url = GetJsonNullableString(hasJson, primary, fallback, "url")
-                  ?? GetJsonNullableString(hasJson, primary, fallback, "serverUrl");
-            protocol = GetJsonNonEmptyString(hasJson, primary, fallback, "protocol", protocol);
-        }
-        else if (!string.IsNullOrWhiteSpace(arg))
-        {
-            string[] parts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 1) roomCode = parts[0];
-            if (parts.Length >= 2) playerName = parts[1];
-            if (parts.Length >= 3) url = parts[2];
-            if (parts.Length >= 4) protocol = parts[3];
-        }
-
-        bool ok = MatchmakerClient.JoinRoom(roomCode, playerName, url, protocol);
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"matchmaker\":{MatchmakerClient.GetStatusJson()}}}";
-    }
-
-    private static string HandleMatchmakerSpectate(string arg, bool hasJson, JsonElement primary, JsonElement fallback)
-    {
-        string roomCode = "";
-        string spectatorName = "Spectator";
-        string? url = null;
-        string protocol = "modthemew";
-
-        if (hasJson)
-        {
-            roomCode = GetJsonNonEmptyString(
-                hasJson, primary, fallback, "roomCode",
-                GetJsonNonEmptyString(hasJson, primary, fallback, "code", ""));
-            spectatorName = GetJsonNonEmptyString(hasJson, primary, fallback, "playerName", spectatorName);
-            url = GetJsonNullableString(hasJson, primary, fallback, "url")
-                  ?? GetJsonNullableString(hasJson, primary, fallback, "serverUrl");
-            protocol = GetJsonNonEmptyString(hasJson, primary, fallback, "protocol", protocol);
-        }
-        else if (!string.IsNullOrWhiteSpace(arg))
-        {
-            string[] parts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 1) roomCode = parts[0];
-            if (parts.Length >= 2) spectatorName = parts[1];
-            if (parts.Length >= 3) url = parts[2];
-            if (parts.Length >= 4) protocol = parts[3];
-        }
-
-        bool ok = MatchmakerClient.SpectateRoom(roomCode, spectatorName, url, protocol);
-        return $"{{\"ok\":{(ok ? "true" : "false")},\"matchmaker\":{MatchmakerClient.GetStatusJson()}}}";
-    }
-
-    private static string HandleMatchmakerCancel()
-    {
-        bool ok = MatchmakerClient.CancelQueue();
-        return $"{{\"ok\":{(ok ? "true" : "false")}}}";
-    }
-
-    private static string HandleMatchmakerDisconnect()
-    {
-        MatchmakerClient.Disconnect();
-        return "{\"ok\":true}";
     }
 
     private static string BuildButtonsJson()
@@ -591,9 +611,9 @@ public static class DevRpc
         string result = "";
         string? err = null;
 
-        if (VsHooks.HasMainThreadTick)
+        if (CoreThread.HasMainThreadTick)
         {
-            bool ran = VsHooks.RunOnMainThreadSync(() =>
+            bool ran = CoreThread.RunOnMainThreadSync(() =>
             {
                 result = LuaEngine.EvalWithResult(code, out err);
             }, 5000);
@@ -705,12 +725,6 @@ public static class DevRpc
     {
         string s = GetJsonString(hasJson, primary, fallback, key, "");
         return string.IsNullOrWhiteSpace(s) ? defaultVal : s.Trim();
-    }
-
-    private static string? GetJsonNullableString(bool hasJson, JsonElement primary, JsonElement fallback, string key)
-    {
-        string s = GetJsonString(hasJson, primary, fallback, key, "");
-        return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
     private static int GetJsonInt(bool hasJson, JsonElement primary, JsonElement fallback, string key, int defaultVal)

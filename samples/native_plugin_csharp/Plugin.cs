@@ -7,17 +7,34 @@ using System.Text;
 namespace SamplePluginCSharp;
 
 /// <summary>
-/// Minimal NativeAOT C# plugin targeting ModTheMewBoot.dll Public C-ABI v2
+/// Minimal NativeAOT C# plugin targeting ModTheMewBoot.dll Public C-ABI v3
 /// (`include/modthemew_api.h`) with zero external dependencies and zero hardcoded RVAs.
 /// </summary>
 public static unsafe class Plugin
 {
-    public const int ExpectedApiVersion = 2;
+    public const int ExpectedApiVersion = 3;
     public const int MtmOk = 0;
     public const int MtmErrInvalidArg = -1;
 
     /// <summary>
-    /// Exact C-ABI mirror of `MTM_HostApi` from `include/modthemew_api.h` (136 bytes on win-x64).
+    /// Exact C-ABI mirror of `MTM_CoreContext` from `include/modthemew_api.h` (168 bytes on win-x64).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MtmCoreContext
+    {
+        public int StructSize;
+        public int ApiVersion;
+        public nint GameBase;
+        public int GameSize;
+        public int HasMainThreadTick;
+        public nint DirectorPtr;
+        public nint HousePtr;
+        public fixed byte ActiveScene[64];
+        public fixed byte ActiveTurnTaker[64];
+    }
+
+    /// <summary>
+    /// Exact C-ABI mirror of `MTM_HostApi` from `include/modthemew_api.h` (224 bytes on win-x64).
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct MtmHostApi
@@ -44,6 +61,19 @@ public static unsafe class Plugin
         public delegate* unmanaged[Cdecl]<nint> GetTlsRngStream;
         public delegate* unmanaged[Cdecl]<byte*, void> UiAppendLog;
         public delegate* unmanaged[Cdecl]<int> GetPluginCount;
+
+        // ABI v3 extensions
+        public delegate* unmanaged[Cdecl]<nint, nint, int> EnqueueMainThread;
+        public delegate* unmanaged[Cdecl]<nint, nint, int> RegisterTick;
+        public delegate* unmanaged[Cdecl]<int, int> UnregisterTick;
+        public delegate* unmanaged[Cdecl]<byte*, nint, nint, int> SubscribeEvent;
+        public delegate* unmanaged[Cdecl]<int, int> UnsubscribeEvent;
+        public delegate* unmanaged[Cdecl]<MtmCoreContext*, int> GetCoreContext;
+        public delegate* unmanaged[Cdecl]<byte*, byte*, nint, nint, int> RegisterMenuAction;
+        public delegate* unmanaged[Cdecl]<byte*, int> UnregisterMenuAction;
+        public delegate* unmanaged[Cdecl]<byte*, nint, nint, int> RegisterDevRpcHandler;
+        public delegate* unmanaged[Cdecl]<byte*, int> UnregisterDevRpcHandler;
+        public delegate* unmanaged[Cdecl]<byte*, void*, int, void*, int, int*, int> CallCoreService;
     }
 
     private const int ReturnBufCap = 128;
@@ -60,7 +90,7 @@ public static unsafe class Plugin
         if (api == null || api->ApiVersion < ExpectedApiVersion || api->StructSize < sizeof(MtmHostApi))
             return MtmErrInvalidArg;
 
-        HostLog(api, "Initializing NativeAOT C# sample plugin (API v2)...");
+        HostLog(api, "Initializing NativeAOT C# sample plugin (API v3)...");
 
         // 1. Resolve self-healing target symbol from GameResolver
         nint beginTurn = CallResolveTarget(api, "BeginTurn");
@@ -87,6 +117,21 @@ public static unsafe class Plugin
             api,
             "csharp_sample.ready",
             "{\"plugin\":\"SamplePluginCSharp\",\"fn\":\"mew.csharp_sample.sample_mul\"}");
+
+        // 4. Query ABI v3 core context snapshot safely
+        MtmCoreContext ctx = default;
+        ctx.StructSize = sizeof(MtmCoreContext);
+        if (api->GetCoreContext != null && api->GetCoreContext(&ctx) == MtmOk)
+        {
+            string scene = ReadFixedUtf8(ctx.ActiveScene, 64);
+            HostLog(api, $"CoreContext v{ctx.ApiVersion}: gameBase=0x{ctx.GameBase:X} size=0x{ctx.GameSize:X} scene='{scene}' mainTick={ctx.HasMainThreadTick}");
+        }
+
+        // 5. Probe the ABI v3 core service bridge (`core.ping`) safely
+        if (TryCallCoreService(api, "core.ping", out string pingResp))
+        {
+            HostLog(api, $"CoreService core.ping: {pingResp}");
+        }
 
         return MtmOk;
     }
@@ -185,5 +230,35 @@ public static unsafe class Plugin
         {
             return api->FireCustomEvent(pEv, pPl);
         }
+    }
+
+    private static bool TryCallCoreService(MtmHostApi* api, string serviceName, out string response)
+    {
+        response = "";
+        if (api->CallCoreService == null) return false;
+
+        byte[] svcBytes = Encoding.UTF8.GetBytes(serviceName + "\0");
+        byte* outBuf = stackalloc byte[256];
+        int outLen = 0;
+        fixed (byte* pSvc = svcBytes)
+        {
+            int rc = api->CallCoreService(pSvc, null, 0, outBuf, 256, &outLen);
+            if (rc != MtmOk) return false;
+        }
+
+        int len = outLen > 0 ? Math.Min(outLen, 255) : 0;
+        if (len == 0)
+        {
+            while (len < 255 && outBuf[len] != 0) len++;
+        }
+        response = len > 0 ? Encoding.UTF8.GetString(outBuf, len) : "";
+        return true;
+    }
+
+    private static string ReadFixedUtf8(byte* buf, int cap)
+    {
+        int len = 0;
+        while (len < cap && buf[len] != 0) len++;
+        return len > 0 ? Encoding.UTF8.GetString(buf, len) : "";
     }
 }

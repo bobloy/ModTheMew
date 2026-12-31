@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace ModTheMew;
 
@@ -107,8 +108,11 @@ public static class Hooker
         if (b0 == 0x44 && (b1 == 0x88 || b1 == 0x89) && (b2 == 0x44 || b2 == 0x4C) && b3 == 0x24) return true; // mov [rsp+..], r8/r9 (8/32-bit)
         if (b0 == 0x48 && b1 == 0x8B && ((b2 & 0xC7) == 0x41 || (b2 & 0xC7) == 0x81)) return true; // frameless leaf mov reg, [rcx+disp]
         if ((b0 == 0x80 || b0 == 0x83) && (b1 == 0x79 || b1 == 0xB9)) return true; // frameless leaf cmp [rcx+disp], imm
+        if (b0 == 0x48 && b1 == 0x85 && (b2 & 0xC0) == 0xC0 &&
+            (b3 == 0x74 || b3 == 0x75 || (b3 == 0x0F && (p[4] == 0x84 || p[4] == 0x85)))) return true; // shrink-wrapped test r64, r64; jz/jnz
         if (b0 == 0x33 && (b1 & 0xC0) == 0xC0) return true;          // xor r32,r32 (tiny funcs)
         if (b0 == 0xB8 || b0 == 0xB0) return true;                    // mov eax/al, imm
+        if (b0 == 0xF3 && b1 == 0x0F && b2 == 0x10) return true;      // movss xmm, [rip+disp] (leaf float funcs)
         if (b0 == 0xE9) return true;                                  // jmp rel32 (MinHook / hotpatch thunk)
         if (IsRipZeroJumpStub(target)) return true;                   // jmp qword ptr [rip+0] (Mewjector / Detours / SafetyHook)
         if (IsMovRegJumpStub(target)) return true;                    // mov rax/r11, imm64; jmp reg
@@ -140,11 +144,13 @@ public static class Hooker
     }
 
     /// <summary>
-    /// Create and enable an inline hook via statically-linked MinHook.
-    /// Returns the trampoline pointer (call this to invoke the original function).
+    /// Create and enable an inline hook via statically-linked MinHook, publishing
+    /// the trampoline into `original` with release semantics BEFORE enabling the
+    /// hook so concurrent hot-function callers entering `detour` never observe 0.
     /// </summary>
-    public static unsafe nint Hook(nint target, nint detour)
+    public static unsafe void Hook(nint target, nint detour, out nint original)
     {
+        original = 0;
         if (!_initialized) throw new Exception("Hooker not initialized");
 
         if (!LooksLikeFunctionStart(target))
@@ -155,15 +161,30 @@ public static class Hooker
                 "(stale RVA after a game update?)");
         }
 
-        nint original;
-        int status = MH_CreateHook(target, detour, out original);
+        nint tramp;
+        int status = MH_CreateHook(target, detour, out tramp);
         if (status != MH_OK)
             throw new Exception($"MH_CreateHook failed: status {status}");
 
+        // Publish trampoline BEFORE enabling so concurrent callers never observe 0.
+        Volatile.Write(ref original, tramp);
+
         status = MH_EnableHook(target);
         if (status != MH_OK)
+        {
+            Volatile.Write(ref original, 0);
+            MH_RemoveHook(target);
             throw new Exception($"MH_EnableHook failed: status {status}");
+        }
+    }
 
+    /// <summary>
+    /// Create and enable an inline hook via statically-linked MinHook.
+    /// Returns the trampoline pointer (prefer the `out nint original` overload for hot functions).
+    /// </summary>
+    public static nint Hook(nint target, nint detour)
+    {
+        Hook(target, detour, out nint original);
         return original;
     }
 
@@ -171,26 +192,39 @@ public static class Hooker
     /// Install a hook that chains via Mewjector MJ_InstallHook when available and
     /// RIP-relative safe (or when Mewjector already installed a RIP+0 jump stub on
     /// this site for another mod), automatically falling back to MinHook otherwise.
+    /// Publishes `original` BEFORE enabling the hook.
     /// </summary>
-    public static nint HookPreferChain(nint target, nint gameBase, nint detour, int priority, out string backend)
+    public static void HookPreferChain(nint target, nint gameBase, nint detour, int priority, out nint original, out string backend)
     {
+        original = 0;
         backend = "MinHook";
         if (!LooksLikeFunctionStart(target))
-            return Hook(target, detour); // throws descriptive error
+        {
+            Hook(target, detour, out original); // throws descriptive error
+            return;
+        }
 
         if (Mewjector.IsAvailable && gameBase != 0 && (IsRipZeroJumpStub(target) || IsMewjectorChainSafe(target)))
         {
             nint rva = target - gameBase;
-            nint tramp = Mewjector.InstallHook(rva, detour, priority);
-            if (tramp != 0)
+            if (Mewjector.InstallHook(rva, detour, out original, priority))
             {
                 backend = "Mewjector";
-                return tramp;
+                return;
             }
         }
 
         backend = "MinHook";
-        return Hook(target, detour);
+        Hook(target, detour, out original);
+    }
+
+    /// <summary>
+    /// Compatibility return-value overload (prefer the `out nint original` overload for hot functions).
+    /// </summary>
+    public static nint HookPreferChain(nint target, nint gameBase, nint detour, int priority, out string backend)
+    {
+        HookPreferChain(target, gameBase, detour, priority, out nint original, out backend);
+        return original;
     }
 
     /// <summary>Disable and remove a MinHook hook.</summary>

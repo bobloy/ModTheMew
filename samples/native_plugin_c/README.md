@@ -8,7 +8,8 @@ This sample shows how to write a standalone C99 or C++17 native plugin targeting
 2. **`MTM_ResolveTarget("BeginTurn")`**: Querying self-healing function addresses resolved by `GameResolver` (anchors and multi-version byte signatures).
 3. **`MTM_RegisterNativeFn("sample", "sample_add", ...)`**: Exposing a native C function to Lua as `mew.sample.sample_add("19,23")` -> `"42"`, automatically preserved across Lua hot-reloads.
 4. **`MTM_FireCustomEvent("sample.ready", ...)`**: Broadcasting a structured payload onto ModTheMew's `EventBus` for Lua packages subscribed via `mew.hooks.postfix("sample.ready", ...)`.
-5. **RIP-Safe Priority Hook Chaining**: Plugins can also install priority-ordered inline hooks via `MTM_InstallHookByName("BeginTurn", &MyDetour, (void**)&o_BeginTurn, MTM_PRIORITY_DEFAULT, "sample_plugin_c")` or `MTM_InstallHookRaw(...)`.
+5. **ABI v3 Runtime Context & Core Services**: Queries `MTM_GetCoreContext` and `MTM_CallCoreService("core.ping", ...)` (and supports `"core.status"` / `"core.resolver"` for runtime v1.2/RTTI Component TypeID inspection).
+6. **RIP-Safe Priority Hook Chaining**: Plugins can also install priority-ordered inline hooks via `MTM_InstallHookByName("BeginTurn", &MyDetour, (void**)&o_BeginTurn, MTM_PRIORITY_DEFAULT, "sample_plugin_c")` or `MTM_InstallHookRaw(...)`.
 
 ## Building
 
@@ -24,7 +25,7 @@ This produces `samples\native_plugin_c\sample_plugin.dll` with `/W4 /WX` (zero w
 
 1. Create a `plugins` subfolder next to `ModTheMewBoot.dll` (for example `<Mewgenics>\mods\plugins\`).
 2. Copy `sample_plugin.dll` into `<Mewgenics>\mods\plugins\sample_plugin.dll`.
-3. Launch Mewgenics (via Mewjector v3.5+, Mewtator v1.1+, or Mewgenics v1.2 `-loaddll`).
+3. Launch Mewgenics (via Mewjector v3.5+, Mewtator v1.1+, or Mewgenics v1.2 `-loaddlls`).
 4. Open the ModTheMew HUD with `F8` (or inspect `modthemew_boot.log`) and run:
 
 ```lua

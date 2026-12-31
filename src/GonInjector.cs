@@ -65,7 +65,7 @@ public static unsafe class GonInjector
     private const int GONOBJ_NAME        = 0x88;
     private const int GONOBJ_TYPE        = 0xA8;  // 0=NULL, 1=STRING, 2=NUMBER, 3=OBJECT, 4=ARRAY, 5=BOOL
 
-    // Embedded GonObject tables on glaiel::SpawnDatabase (v1.1.21239 verified)
+    // Embedded GonObject tables on glaiel::SpawnDatabase (v1.1 + v1.2 verified unchanged through `catgen`)
     private static readonly (string stem, int offset)[] SpawnDbGonTables =
     {
         ("characters",             0x0038),
@@ -100,6 +100,13 @@ public static unsafe class GonInjector
         ("combat_reward_table",    0x1168),
         ("chapter_id_info",        0x1218),
         ("catgen",                 0x12C8),
+    };
+
+    // Additional embedded GonObject tables appended in v1.2 after `catgen` (+0x12C8)
+    private static readonly (string stem, int offset)[] SpawnDbGonTablesV12 =
+    {
+        ("butch_quest_config",     GameOffsets.SPAWNDB_BUTCH_QUEST_CONFIG_V12),
+        ("butch_quest_rewards",    GameOffsets.SPAWNDB_BUTCH_QUEST_REWARDS_V12),
     };
 
     [StructLayout(LayoutKind.Sequential, Size = 32)]
@@ -175,7 +182,7 @@ public static unsafe class GonInjector
         }
         try
         {
-            orig = Hooker.Hook(addr, detour);
+            Hooker.Hook(addr, detour, out orig);
             ModTheMewCore.Log($"  [GON] {key,-28} hooked @ RVA 0x{GameResolver.GetRva(key):X}");
         }
         catch (Exception ex)
@@ -232,8 +239,8 @@ public static unsafe class GonInjector
         // If SpawnDatabase is already live in memory, schedule immediate live application on the main thread
         if (ResolveSpawnDatabasePtr() != 0)
         {
-            if (VsHooks.HasMainThreadTick)
-                VsHooks.EnqueueMainThread(() => TryApplyEntryToLiveSpawnDb(entry));
+            if (CoreThread.HasMainThreadTick)
+                CoreThread.EnqueueMainThread(() => TryApplyEntryToLiveSpawnDb(entry));
             else
                 TryApplyEntryToLiveSpawnDb(entry);
         }
@@ -271,8 +278,8 @@ public static unsafe class GonInjector
 
         ModTheMewCore.Log($"[GON] Registered SWF override #{entry.Id} '{trimmed}' (owner='{owner}')");
 
-        if (_capturedAppBase != 0 && VsHooks.HasMainThreadTick)
-            VsHooks.EnqueueMainThread(FlushPendingSwfLoadsOnMainThread);
+        if (_capturedAppBase != 0 && CoreThread.HasMainThreadTick)
+            CoreThread.EnqueueMainThread(FlushPendingSwfLoadsOnMainThread);
 
         return entry.Id;
     }
@@ -792,7 +799,8 @@ public static unsafe class GonInjector
 
     private static nint ResolveSpawnDatabasePtr()
     {
-        if (_liveSpawnDb != 0 && ModTheMewCore.IsReadablePub(_liveSpawnDb, 0x1380))
+        int minRead = GameOffsets.SpawnDbMinReadSize;
+        if (_liveSpawnDb != 0 && ModTheMewCore.IsReadablePub(_liveSpawnDb, minRead))
             return _liveSpawnDb;
 
         if (_spawnDbGlobalSlot == 0 && GameResolver.SpawnDatabaseInit != 0)
@@ -801,7 +809,7 @@ public static unsafe class GonInjector
         if (_spawnDbGlobalSlot != 0 && ModTheMewCore.IsReadablePub(_spawnDbGlobalSlot, 8))
         {
             nint candidate = *(nint*)_spawnDbGlobalSlot;
-            if (candidate != 0 && ModTheMewCore.IsReadablePub(candidate, 0x1380))
+            if (candidate != 0 && ModTheMewCore.IsReadablePub(candidate, minRead))
             {
                 _liveSpawnDb = candidate;
                 return candidate;
@@ -813,7 +821,7 @@ public static unsafe class GonInjector
         if (lvl != 0 && ModTheMewCore.IsReadablePub(lvl + 0x40, 8))
         {
             nint candidate = *(nint*)(lvl + 0x40);
-            if (candidate != 0 && ModTheMewCore.IsReadablePub(candidate, 0x1380))
+            if (candidate != 0 && ModTheMewCore.IsReadablePub(candidate, minRead))
             {
                 _liveSpawnDb = candidate;
                 return candidate;
@@ -829,6 +837,14 @@ public static unsafe class GonInjector
         {
             if (string.Equals(SpawnDbGonTables[i].stem, normalizedStem, StringComparison.OrdinalIgnoreCase))
                 return SpawnDbGonTables[i].offset;
+        }
+        if (GameResolver.IsV12OrNewer)
+        {
+            for (int i = 0; i < SpawnDbGonTablesV12.Length; i++)
+            {
+                if (string.Equals(SpawnDbGonTablesV12[i].stem, normalizedStem, StringComparison.OrdinalIgnoreCase))
+                    return SpawnDbGonTablesV12[i].offset;
+            }
         }
         return -1;
     }

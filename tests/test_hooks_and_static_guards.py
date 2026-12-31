@@ -1,4 +1,4 @@
-"""Tests for 124-target `hook_database.json`, documented AOB signatures, 55 PE exports, `.bat` CRLF, and zero hardcoded RVAs."""
+"""Tests for 143-target `hook_database.json`, documented AOB signatures, 79 PE exports, `.bat` CRLF, and zero hardcoded RVAs."""
 
 from __future__ import annotations
 
@@ -7,8 +7,11 @@ import glob
 import io
 import json
 import os
+import re
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -29,16 +32,19 @@ import ghidra_relocate  # loaded via TOOLS_DIR in tests.validators
 import mew_ctl  # loaded via TOOLS_DIR in tests.validators
 import run_live_tests  # loaded via TOOLS_DIR in tests.validators
 
-EXPECTED_55_BOOT_EXPORTS = [
+EXPECTED_73_BOOT_EXPORTS = [
     "MH_CreateHook",
     "MH_DisableHook",
     "MH_EnableHook",
     "MH_Initialize",
     "MH_RemoveHook",
     "MH_Uninitialize",
+    "MTM_CallCoreService",
+    "MTM_EnqueueMainThread",
     "MTM_EvalLua",
     "MTM_FireCustomEvent",
     "MTM_GetApiVersion",
+    "MTM_GetCoreContext",
     "MTM_GetErrorCount",
     "MTM_GetHookCount",
     "MTM_GetHookInfo",
@@ -65,13 +71,30 @@ EXPECTED_55_BOOT_EXPORTS = [
     "MTM_LobbyToggle",
     "MTM_Log",
     "MTM_NotifyCoreReady",
+    "MTM_OverlayIsAvailable",
+    "MTM_OverlayIsPanelVisible",
+    "MTM_OverlayRemovePanel",
+    "MTM_OverlaySetActionCallback",
+    "MTM_OverlaySetPanelVisible",
+    "MTM_OverlayShowToast",
+    "MTM_OverlayUpsertPanel",
     "MTM_RegisterCoreBridge",
+    "MTM_RegisterDevRpcHandler",
+    "MTM_RegisterMenuAction",
     "MTM_RegisterNativeFn",
+    "MTM_RegisterTick",
     "MTM_RemoveHookRaw",
     "MTM_RequestGameQuit",
     "MTM_RequestReloadMods",
     "MTM_ResolveTarget",
     "MTM_SetAutoDismissDialogs",
+    "MTM_SubscribeEvent",
+    "MTM_SwfIsAvailable",
+    "MTM_SwfLoadSwf",
+    "MTM_SwfLobbyCommand",
+    "MTM_SwfRegisterBridge",
+    "MTM_SwfSetTextCapture",
+    "MTM_SwfShowConfirm",
     "MTM_UiAppendLog",
     "MTM_UiIsVisible",
     "MTM_UiScriptSetVisible",
@@ -84,10 +107,16 @@ EXPECTED_55_BOOT_EXPORTS = [
     "MTM_UiStart",
     "MTM_UiStop",
     "MTM_UiToggle",
+    "MTM_UnregisterDevRpcHandler",
+    "MTM_UnregisterMenuAction",
+    "MTM_UnregisterTick",
+    "MTM_UnsubscribeEvent",
     "MjInit",
 ]
 
-EXPECTED_51_BOOT_EXPORTS = EXPECTED_55_BOOT_EXPORTS
+EXPECTED_66_BOOT_EXPORTS = EXPECTED_73_BOOT_EXPORTS
+EXPECTED_55_BOOT_EXPORTS = EXPECTED_73_BOOT_EXPORTS
+EXPECTED_51_BOOT_EXPORTS = EXPECTED_73_BOOT_EXPORTS
 
 
 def _read_pe_export_names(dll_path: str) -> set[str]:
@@ -121,8 +150,8 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
         with open(db_path, "r", encoding="utf-8") as f:
             db = json.load(f)
 
-        validate_hook_database(db, min_targets=124)
-        self.assertGreaterEqual(len(db["hooks"]), 124)
+        validate_hook_database(db, min_targets=143)
+        self.assertGreaterEqual(len(db["hooks"]), 143)
         for must_exist in (
             "BeginTurn",
             "EndTurn",
@@ -156,6 +185,24 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
             "SceneCreateButtonBare",
             "ButtonFixLabel",
             "ButtonManagerGenerateNav",
+            "SceneCreateRenderCore",
+            "SceneCreateCamera",
+            "SceneCreateRendererEmpty",
+            "RendererInit",
+            "DisplayObjectContainerFindChild",
+            "DisplayObjectContainerFindDirect",
+            "DynamicTextBoxSetText",
+            "DynamicTextBoxSetColor",
+            "MovieClipGotoAndStopInt",
+            "MovieClipGotoAndStopStr",
+            "CameraGetMouse",
+            "ButtonEnable",
+            "StdStringDtor",
+            "StdWStringDtor",
+            "BrainDrawAbilityAOE",
+            "DirectorUpdate",
+            "SceneUnlockedUpdate",
+            "TurnOrderPortraitUpdate",
         ):
             self.assertIn(must_exist, db["hooks"])
 
@@ -165,35 +212,56 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
         entries = ghidra_relocate.parse_markdown_targets(doc_path)
         self.assertEqual(len(entries), 54, f"Expected 54 documented AOB rows, got {len(entries)}")
 
-        exe_path = ghidra_relocate.find_default_exe()
-        if exe_path and os.path.isfile(exe_path):
-            analyzer = ghidra_relocate.BinaryAnalyzer(exe_path)
+        # docs/re_phase5_phase6_targets.md records the v1.1.21239 baseline table; locate v1.1 exe
+        # (including side-by-side Mewgenics-v1.1 backup when main Steam install is v1.2+).
+        v11_candidates: list[str] = []
+        default_exe = ghidra_relocate.find_default_exe()
+        if default_exe:
+            v11_candidates.append(default_exe)
+            parent = os.path.dirname(os.path.dirname(default_exe))
+            v11_candidates.append(os.path.join(parent, "Mewgenics-v1.1", "Mewgenics.exe"))
+        v11_candidates.append(r"C:\Program Files (x86)\Steam\steamapps\common\Mewgenics-v1.1\Mewgenics.exe")
+
+        v11_analyzer = None
+        seen_paths: set[str] = set()
+        for cand in v11_candidates:
+            if not cand:
+                continue
+            norm = os.path.normcase(os.path.abspath(cand))
+            if norm in seen_paths or not os.path.isfile(cand):
+                continue
+            seen_paths.add(norm)
+            an = ghidra_relocate.BinaryAnalyzer(cand)
+            if an.sha256 == ghidra_relocate.V11_BUILD_SHA256:
+                v11_analyzer = an
+                break
+
+        if v11_analyzer is not None:
             for key, expected_rva, aob in entries:
-                hits = analyzer.scan_signature(aob, max_hits=3)
+                hits = v11_analyzer.scan_signature(aob, max_hits=3)
                 self.assertEqual(
                     len(hits),
                     1,
-                    f"Documented AOB for '{key}' matched {len(hits)} site(s): {[hex(h) for h in hits]}",
+                    f"Documented v1.1 AOB for '{key}' matched {len(hits)} site(s): {[hex(h) for h in hits]}",
                 )
-                if analyzer.sha256 in ghidra_relocate.KNOWN_BUILDS:
-                    self.assertEqual(hits[0], expected_rva, f"RVA mismatch on '{key}'")
+                self.assertEqual(hits[0], expected_rva, f"RVA mismatch on '{key}'")
                 self.assertTrue(
-                    analyzer.looks_like_fn_start(analyzer.text, hits[0] - analyzer.text_va),
+                    v11_analyzer.looks_like_fn_start(v11_analyzer.text, hits[0] - v11_analyzer.text_va),
                     f"Prologue check failed for '{key}' @ 0x{hits[0]:X}",
                 )
 
-    def test_boot_dll_55_exports_and_sample_plugins_mtm_plugin_init(self) -> None:
+    def test_boot_dll_73_exports_and_sample_plugins_mtm_plugin_init(self) -> None:
         boot_dll = os.path.join(REPO_ROOT, "src", "boot", "ModTheMewBoot.dll")
         self.assertTrue(os.path.isfile(boot_dll), f"Missing {boot_dll}")
         boot_exports = _read_pe_export_names(boot_dll)
-        self.assertEqual(len(EXPECTED_55_BOOT_EXPORTS), 55)
-        missing_boot = sorted(set(EXPECTED_55_BOOT_EXPORTS) - boot_exports)
+        self.assertEqual(len(EXPECTED_73_BOOT_EXPORTS), 79)
+        missing_boot = sorted(set(EXPECTED_73_BOOT_EXPORTS) - boot_exports)
         self.assertEqual(
             missing_boot,
             [],
-            f"ModTheMewBoot.dll missing expected C-ABI v2 exports: {missing_boot}",
+            f"ModTheMewBoot.dll missing expected C-ABI v3 + Overlay + SWF exports: {missing_boot}",
         )
-        self.assertGreaterEqual(len(boot_exports), 55)
+        self.assertEqual(len(boot_exports), 79)
 
         sample_c_dll = os.path.join(REPO_ROOT, "samples", "native_plugin_c", "sample_plugin.dll")
         self.assertTrue(os.path.isfile(sample_c_dll), f"Missing {sample_c_dll}")
@@ -233,14 +301,14 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image_base \\+ RVA"):
             validate_hook_database(bad_va)
 
-        # Fewer than 124 targets
+        # Fewer than 143 targets
         too_few = copy.deepcopy(base)
         only_two = {k: too_few["hooks"][k] for k in ("BeginTurn", "EndTurn")}
         too_few["hooks"] = only_two
         too_few["total"] = 2
         too_few["passed"] = 2
-        with self.assertRaisesRegex(ValueError, "Expected total >= 124"):
-            validate_hook_database(too_few, min_targets=124)
+        with self.assertRaisesRegex(ValueError, "Expected total >= 143"):
+            validate_hook_database(too_few, min_targets=143)
 
     def test_batch_files_have_pure_crlf_line_endings(self) -> None:
         required_bats = [
@@ -331,7 +399,7 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
         bad4 = 'Log($"addr={Hooker.Hook(gameBase + 0x1F2C00, detour)}");'
         self.assertGreaterEqual(len(scan_hardcoded_rvas_in_code(bad4, "Bad4.cs")), 1)
 
-    def test_mew_ctl_v070_subcommands_and_mtmc_cat_blob_packet(self) -> None:
+    def test_mew_ctl_core_subcommands_and_multiline_eval(self) -> None:
         received_requests: list[dict] = []
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.bind(("127.0.0.1", 0))
@@ -363,17 +431,16 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
         t.start()
         try:
             cli_cases = [
-                (["--port", str(port), "--raw", "menu-state"], {"cmd": "menu_state"}),
-                (["--port", str(port), "--raw", "open-vs-arena"], {"cmd": "open_vs_arena", "showLobby": True}),
-                (["open-vs-arena", "--no-lobby", "--port", str(port), "--raw"], {"cmd": "open_vs_arena", "showLobby": False}),
-                (["--port", str(port), "--raw", "leave-vs-arena"], {"cmd": "leave_vs_arena"}),
+                (["--port", str(port), "--raw", "ping"], {"raw": "PING"}),
+                (["--port", str(port), "--raw", "status"], {"raw": "STATUS"}),
+                (["--port", str(port), "--raw", "buttons"], {"raw": "BUTTONS"}),
+                (["--port", str(port), "--raw", "click", "End", "Day"], {"cmd": "click", "button": "End Day"}),
                 (["--port", str(port), "--raw", "script-editor", "show"], {"cmd": "script_editor", "visible": True}),
                 (["--port", str(port), "--raw", "script-editor", "hide"], {"cmd": "script_editor", "visible": False}),
-                (["--port", str(port), "--raw", "vs-match-state"], {"cmd": "vs_match_state"}),
-                (["--port", str(port), "--raw", "matchmaker-status"], {"cmd": "matchmaker_status"}),
+                (["--port", str(port), "--raw", "log", "25"], {"cmd": "log", "count": 25}),
                 (
-                    ["--port", str(port), "--raw", "matchmaker-spectate", "ABCD", "--name", "Caster"],
-                    {"cmd": "matchmaker_spectate", "roomCode": "ABCD", "playerName": "Caster", "protocol": "modthemew"},
+                    ["--port", str(port), "--raw", "rpc", "custom_plugin_op", "--json", '{"flag":true}'],
+                    {"cmd": "custom_plugin_op", "flag": True},
                 ),
             ]
             for argv, expected_json in cli_cases:
@@ -394,20 +461,197 @@ class TestHookDatabaseAndStaticGuards(unittest.TestCase):
             srv.close()
             t.join(timeout=2.0)
 
-        # Verify 4 KB binary MTMC CatBlob packet & VsTransport wire framing for live relay test
-        mtmc_payload, wire_frame = run_live_tests.build_mtmc_cat_blob_packet(7777, "RelayWhiskers", blob_size=4096)
-        magic, ver, flags, name_len, save_id, blob_len = struct.unpack_from("<4sBBHQI", mtmc_payload, 0)
-        self.assertEqual(magic, b"MTMC")
-        self.assertEqual((ver, flags, save_id, blob_len), (1, 0, 7777, 4096))
-        self.assertEqual(mtmc_payload[20 : 20 + name_len].decode("utf-8"), "RelayWhiskers")
-        expected_crc = zlib.crc32(mtmc_payload[:-4]) & 0xFFFFFFFF
-        actual_crc = struct.unpack_from("<I", mtmc_payload, len(mtmc_payload) - 4)[0]
-        self.assertEqual(actual_crc, expected_crc)
+        # Verify lean run_live_tests module exposes core framework helpers without MP relay dependencies
+        self.assertTrue(callable(run_live_tests.sync_repo_lua_mods))
+        self.assertTrue(callable(run_live_tests.stage_sample_plugins))
+        self.assertFalse(hasattr(run_live_tests, "EphemeralLocalRelay"))
 
-        total_len, type_len = struct.unpack_from("<IH", wire_frame, 0)
-        self.assertEqual(total_len, len(wire_frame) - 4)
-        self.assertEqual(wire_frame[6 : 6 + type_len], b"MTM_CAT_BLOB")
-        self.assertEqual(wire_frame[6 + type_len :], mtmc_payload)
+    def test_hook_install_publishes_trampoline_before_enable_no_null_orig_race(self) -> None:
+        # 1. Static ordering invariant in ModTheMewBoot.dll (InstallHookInternal) and Hooker.cs
+        boot_c = os.path.join(REPO_ROOT, "src", "boot", "modthemew_boot.c")
+        with open(boot_c, "r", encoding="utf-8") as f:
+            boot_src = f.read()
+        fn_match = re.search(
+            r"static int InstallHookInternal\b.*?\n\}",
+            boot_src,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(fn_match, "InstallHookInternal not found in modthemew_boot.c")
+        fn_body = fn_match.group(0)
+        pub_idx = fn_body.find("InterlockedExchangePointer(origOut, tramp)")
+        enable_idx = fn_body.find("EnableTargetChainBottomUpLocked(fullChain")
+        self.assertGreater(pub_idx, 0, "InstallHookInternal must publish *origOut via InterlockedExchangePointer(origOut, tramp)")
+        self.assertGreater(enable_idx, 0, "InstallHookInternal must call EnableTargetChainBottomUpLocked(fullChain, ...)")
+        self.assertLess(
+            pub_idx,
+            enable_idx,
+            "InstallHookInternal must publish *origOut = tramp BEFORE enabling the hook chain",
+        )
+
+        hooker_cs = os.path.join(REPO_ROOT, "src", "Hooker.cs")
+        with open(hooker_cs, "r", encoding="utf-8") as f:
+            hooker_src = f.read()
+        vwrite_idx = hooker_src.find("Volatile.Write(ref original, tramp)")
+        mh_en_idx = hooker_src.find("MH_EnableHook(target)")
+        self.assertGreater(vwrite_idx, 0, "Hooker.cs must publish original via Volatile.Write(ref original, tramp)")
+        self.assertGreater(mh_en_idx, 0, "Hooker.cs must call MH_EnableHook(target)")
+        self.assertLess(
+            vwrite_idx,
+            mh_en_idx,
+            "Hooker.cs must publish trampoline to `out original` BEFORE calling MH_EnableHook(target)",
+        )
+
+        # 2. Live multi-threaded native x64 stress test against compiled ModTheMewBoot.dll
+        boot_dll = os.path.join(REPO_ROOT, "src", "boot", "ModTheMewBoot.dll")
+        self.assertTrue(os.path.isfile(boot_dll), f"Missing {boot_dll}")
+
+        probe = r'''
+import ctypes, json, os, struct, sys, time
+
+os.environ["MODTHEMEW_SKIP_AUTO_BOOT"] = "1"
+boot_dll = sys.argv[1]
+
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+k32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32]
+k32.VirtualAlloc.restype = ctypes.c_void_p
+k32.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+k32.VirtualFree.restype = ctypes.c_int
+k32.CreateThread.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+k32.CreateThread.restype = ctypes.c_void_p
+k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+k32.WaitForSingleObject.restype = ctypes.c_uint32
+k32.CloseHandle.argtypes = [ctypes.c_void_p]
+k32.FlushInstructionCache.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+k32.GetCurrentProcess.restype = ctypes.c_void_p
+
+PAGE = k32.VirtualAlloc(None, 4096, 0x3000, 0x40)
+assert PAGE, "VirtualAlloc failed"
+
+OFF_TARGET, OFF_DETOUR, OFF_HAMMER = 0x000, 0x100, 0x200
+OFF_ORIG, OFF_NULL, OFF_OK, OFF_STOP, OFF_PAUSE, OFF_ACK, OFF_CALLS = 0x300, 0x308, 0x30C, 0x310, 0x314, 0x318, 0x320
+
+def rip32(cur_off, ins_len, dst_off):
+    return struct.pack("<i", dst_off - (cur_off + ins_len))
+
+target_code = bytes([
+    0x55, 0x48, 0x89, 0xE5, 0x48, 0x83, 0xEC, 0x20,
+    0xB8, 0x2A, 0x00, 0x00, 0x00,
+    0x48, 0x83, 0xC4, 0x20, 0x5D, 0xC3,
+])
+
+d = bytearray()
+def cur_d(): return OFF_DETOUR + len(d)
+d += b"\x48\x8B\x05" + rip32(cur_d(), 7, OFF_ORIG)
+d += b"\x48\x85\xC0\x74\x09"
+d += b"\xF0\xFF\x05" + rip32(cur_d(), 7, OFF_OK)
+d += b"\xFF\xE0"
+d += b"\xF0\xFF\x05" + rip32(cur_d(), 7, OFF_NULL)
+d += b"\xB8\xFF\xFF\xFF\xFF\xC3"
+
+h = bytearray()
+def cur_h(): return OFF_HAMMER + len(h)
+h += b"\x55\x48\x89\xE5\x48\x83\xEC\x20"
+loop_off = cur_h()
+h += b"\x83\x3D" + rip32(cur_h(), 7, OFF_STOP) + b"\x00"
+jne_done_pos = len(h); h += b"\x75\x00"
+h += b"\x83\x3D" + rip32(cur_h(), 7, OFF_PAUSE) + b"\x00"
+je_call_pos = len(h); h += b"\x74\x00"
+h += b"\xC7\x05" + rip32(cur_h(), 10, OFF_ACK) + struct.pack("<I", 1)
+h += b"\xF3\x90"
+h += b"\xEB" + struct.pack("<b", loop_off - (cur_h() + 2))
+do_call_off = cur_h()
+h[je_call_pos + 1] = (do_call_off - (OFF_HAMMER + je_call_pos + 2)) & 0xFF
+h += b"\xC7\x05" + rip32(cur_h(), 10, OFF_ACK) + struct.pack("<I", 0)
+h += b"\xE8" + rip32(cur_h(), 5, OFF_TARGET)
+h += b"\xF0\x48\xFF\x05" + rip32(cur_h(), 8, OFF_CALLS)
+h += b"\xEB" + struct.pack("<b", loop_off - (cur_h() + 2))
+done_off = cur_h()
+h[jne_done_pos + 1] = (done_off - (OFF_HAMMER + jne_done_pos + 2)) & 0xFF
+h += b"\xC7\x05" + rip32(cur_h(), 10, OFF_ACK) + struct.pack("<I", 1)
+h += b"\x31\xC0\x48\x83\xC4\x20\x5D\xC3"
+
+ctypes.memmove(PAGE + OFF_TARGET, target_code, len(target_code))
+ctypes.memmove(PAGE + OFF_DETOUR, bytes(d), len(d))
+ctypes.memmove(PAGE + OFF_HAMMER, bytes(h), len(h))
+k32.FlushInstructionCache(k32.GetCurrentProcess(), PAGE, 4096)
+
+boot = ctypes.CDLL(boot_dll)
+boot.MTM_InstallHookRaw.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p]
+boot.MTM_InstallHookRaw.restype = ctypes.c_int
+boot.MTM_RemoveHookRaw.argtypes = [ctypes.c_void_p]
+boot.MTM_RemoveHookRaw.restype = ctypes.c_int
+
+orig_ptr  = ctypes.c_uint64.from_address(PAGE + OFF_ORIG)
+null_hits = ctypes.c_uint32.from_address(PAGE + OFF_NULL)
+ok_hits   = ctypes.c_uint32.from_address(PAGE + OFF_OK)
+stop_flag = ctypes.c_uint32.from_address(PAGE + OFF_STOP)
+pause_flg = ctypes.c_uint32.from_address(PAGE + OFF_PAUSE)
+ack_flag  = ctypes.c_uint32.from_address(PAGE + OFF_ACK)
+calls     = ctypes.c_uint64.from_address(PAGE + OFF_CALLS)
+
+dup_rc = 0
+dup_preserved_orig = False
+th = k32.CreateThread(None, 0, PAGE + OFF_HAMMER, None, 0, None)
+assert th, "CreateThread failed"
+try:
+    for it in range(10):
+        orig_ptr.value = 0
+        pause_flg.value = 0
+        c0 = calls.value
+        while calls.value == c0:
+            pass
+        rc = boot.MTM_InstallHookRaw(PAGE + OFF_TARGET, PAGE + OFF_DETOUR, PAGE + OFF_ORIG, 50, b"race_test")
+        assert rc == 0, f"install failed rc={rc}"
+        ok0 = ok_hits.value
+        t0 = time.perf_counter()
+        while ok_hits.value == ok0 and time.perf_counter() - t0 < 0.1:
+            pass
+        if it == 0:
+            saved_orig = orig_ptr.value
+            dup_rc = boot.MTM_InstallHookRaw(PAGE + OFF_TARGET, PAGE + OFF_DETOUR, PAGE + OFF_ORIG, 50, b"race_test")
+            dup_preserved_orig = (orig_ptr.value == saved_orig and saved_orig != 0)
+        pause_flg.value = 1
+        while ack_flag.value == 0:
+            pass
+        rc2 = boot.MTM_RemoveHookRaw(PAGE + OFF_TARGET)
+        assert rc2 == 0, f"remove failed rc={rc2}"
+finally:
+    stop_flag.value = 1
+    k32.WaitForSingleObject(th, 2000)
+    k32.CloseHandle(th)
+    out = {
+        "calls": int(calls.value),
+        "ok_hits": int(ok_hits.value),
+        "null_hits": int(null_hits.value),
+        "dup_rc": int(dup_rc),
+        "dup_preserved_orig": bool(dup_preserved_orig),
+    }
+    k32.VirtualFree(PAGE, 0, 0x8000)
+    print(json.dumps(out))
+'''
+        proc = subprocess.run(
+            [sys.executable, "-c", probe, boot_dll],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Hook-race probe crashed (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}",
+        )
+        res = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertGreater(res["ok_hits"], 0, f"Detour was never entered: {res}")
+        self.assertEqual(
+            res["null_hits"],
+            0,
+            f"Hook-enable race detected: detour observed *origOut == NULL {res['null_hits']} time(s): {res}",
+        )
+        self.assertEqual(res["dup_rc"], -2, f"Expected MTM_ERR_DUPLICATE (-2), got {res}")
+        self.assertTrue(
+            res["dup_preserved_orig"],
+            f"Duplicate MTM_InstallHookRaw clobbered active *origOut: {res}",
+        )
 
 
 if __name__ == "__main__":

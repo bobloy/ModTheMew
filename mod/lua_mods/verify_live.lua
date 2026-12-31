@@ -1,5 +1,5 @@
--- verify_live.lua -- ModTheMew v0.4.0 live startup & combat verification script
--- Logs resolver status (26 targets), LZ4-parsed retired cats, sync/spawn readiness, and live combat hooks.
+-- verify_live.lua -- ModTheMew live startup & combat verification script
+-- Logs resolver status, LZ4-parsed retired cats, spawn/plugin readiness, and live combat hooks.
 
 mew.log("=== verify_live.lua loaded (ModTheMew v" .. tostring(mew.version) .. ") ===")
 mew.log("GameBase=" .. tostring(mew.gameBase) .. " Save=" .. tostring(mew.cats.savePath()))
@@ -15,12 +15,15 @@ for k, v in pairs(res) do
 end
 mew.log(string.format("Resolver live summary: %d/%d OK", okCount, totalCount))
 
--- 2. Verify spawning, RNG, sync, net, and mod registry readiness
+-- 2. Verify core spawning, native plugin count, and optional MP plugin readiness
 local spawnOk, spawnMissing = mew.combat.canSpawn()
-mew.log(string.format("Subsystems: canSpawn=%s (missing='%s') rngHash=%s rngIso=%s aimIso=%s net=%s mods=%d",
-    tostring(spawnOk), tostring(spawnMissing), tostring(mew.rng.hash()),
-    tostring(mew.rng.getIsolation()), tostring(mew.sync.getAimIsolation()),
-    tostring(mew.net.status()), #mew.mods.list()))
+local rngHash = (type(mew.rng) == "table" and mew.rng.hash) and mew.rng.hash() or "n/a"
+local rngIso = (type(mew.rng) == "table" and mew.rng.getIsolation) and mew.rng.getIsolation() or "n/a"
+local aimIso = (type(mew.sync) == "table" and mew.sync.getAimIsolation) and mew.sync.getAimIsolation() or "n/a"
+local netStat = (type(mew.net) == "table" and mew.net.status) and mew.net.status() or "standalone"
+mew.log(string.format("Subsystems: canSpawn=%s (missing='%s') plugins=%d rngHash=%s rngIso=%s aimIso=%s net=%s mods=%d",
+    tostring(spawnOk), tostring(spawnMissing), tonumber(mew.mods.plugins()) or 0,
+    tostring(rngHash), tostring(rngIso), tostring(aimIso), tostring(netStat), #mew.mods.list()))
 
 -- 3. Verify LZ4 CatDatabase parsing (all cats + VS-eligible retired cats)
 local allCats = mew.cats.list()

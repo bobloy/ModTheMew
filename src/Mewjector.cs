@@ -64,21 +64,33 @@ public static unsafe class Mewjector
         => IsAvailable && _verifyHooks != null ? _verifyHooks() : 0;
 
     /// <summary>
+    /// Install a chainable hook at GameBase+rva, writing the call-next trampoline
+    /// directly into `original` so Mewjector can populate the caller's slot before
+    /// patching the target prologue. Returns true on success.
+    /// </summary>
+    public static bool InstallHook(nint rva, nint detour, out nint original, int priority = 10)
+    {
+        original = 0;
+        if (!IsAvailable) return false;
+        fixed (nint* pOrig = &original)
+        fixed (byte* owner = Ascii(Owner))
+        {
+            if (_installHook((nuint)rva, 0, (void*)detour, (void**)pOrig, priority, owner) == 0)
+            {
+                original = 0;
+                return false;
+            }
+        }
+        return original != 0;
+    }
+
+    /// <summary>
     /// Install a chainable hook at GameBase+rva. Returns the call-next trampoline,
     /// or 0 on failure. NOTE: Mewjector does not relocate RIP-relative instructions
     /// in the stolen range (14 bytes) — prefer Hooker (MinHook) for such sites.
     /// </summary>
     public static nint InstallHook(nint rva, nint detour, int priority = 10)
-    {
-        if (!IsAvailable) return 0;
-        void* trampoline = null;
-        fixed (byte* owner = Ascii(Owner))
-        {
-            if (_installHook((nuint)rva, 0, (void*)detour, &trampoline, priority, owner) == 0)
-                return 0;
-        }
-        return (nint)trampoline;
-    }
+        => InstallHook(rva, detour, out nint trampoline, priority) ? trampoline : 0;
 
     /// <summary>Write to mod_logs/chainloader.log (shared with the loader and other mods).</summary>
     public static void Log(string message)

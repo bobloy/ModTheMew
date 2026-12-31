@@ -9,29 +9,60 @@ using MoonSharp.Interpreter;
 namespace ModTheMew;
 
 /// <summary>
-/// C-ABI extension seam for ModTheMew (API v2).
+/// C-ABI extension seam for ModTheMew (API v3).
 /// Exports direct `MTM_*` symbols from `ModTheMew.dll` AND registers the full
-/// `MTM_CoreCallbacks` v2 table with `ModTheMewBoot.dll` (`MTM_RegisterCoreBridge` +
+/// `MTM_CoreCallbacks` v3 table with `ModTheMewBoot.dll` (`MTM_RegisterCoreBridge` +
 /// `MTM_NotifyCoreReady`) so native C/C++/C# plugins in `&lt;boot_dir&gt;\plugins\*.dll`
-/// can resolve `GameResolver` targets, chain RIP-safe hooks, evaluate Lua, emit
-/// EventBus events, and expose native callbacks under `mew.&lt;ns&gt;.&lt;fn&gt;(str)`.
+/// can resolve `GameResolver` targets, chain RIP-safe hooks, schedule main-thread ticks,
+/// subscribe to EventBus events, query core context, register menu actions and DevRpc
+/// handlers, invoke core services, evaluate Lua, and expose native callbacks under
+/// `mew.&lt;ns&gt;.&lt;fn&gt;(str)`.
 /// </summary>
 public static unsafe class CoreBridge
 {
-    public const int ApiVersion = 2;
+    public const int ApiVersion = 3;
+    public const int ExpectedCoreCallbacksSize = 144;
+    public const int ExpectedCoreContextSize = 168;
     private const string BOOT = "ModTheMewBoot.dll";
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MTM_CoreContext
+    {
+        public int structSize;
+        public int apiVersion;
+        public nint gameBase;
+        public int gameSize;
+        public int hasMainThreadTick;
+        public nint directorPtr;
+        public nint housePtr;
+        public fixed byte activeScene[64];
+        public fixed byte activeTurnTaker[64];
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MTM_CoreCallbacks
     {
         public int structSize;
         public int apiVersion;
+        // ABI v2 callbacks (prefix preserved byte-for-byte for v2 compatibility)
         public nint ResolveTarget;
         public nint GetSymbolRva;
         public nint RegisterNativeFn;
         public nint FireCustomEvent;
         public nint EvalLua;
         public nint RequestReloadMods;
+        // ABI v3 callbacks
+        public nint EnqueueMainThread;
+        public nint RegisterTick;
+        public nint UnregisterTick;
+        public nint SubscribeEvent;
+        public nint UnsubscribeEvent;
+        public nint GetCoreContext;
+        public nint RegisterMenuAction;
+        public nint UnregisterMenuAction;
+        public nint RegisterDevRpcHandler;
+        public nint UnregisterDevRpcHandler;
+        public nint CallCoreService;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -82,7 +113,54 @@ public static unsafe class CoreBridge
     private static int _bridgeRegistered;
     private static int _coreReadyNotified;
 
-    /// <summary>Register ModTheMew.dll's API v2 callbacks with ModTheMewBoot.dll (idempotent).</summary>
+    /// <summary>Verify C# ABI v3 struct sizes and field offsets match `include/modthemew_api.h` byte-for-byte.</summary>
+    public static bool VerifyAbiLayout(out string error)
+    {
+        error = "";
+        if (sizeof(MTM_CoreCallbacks) != ExpectedCoreCallbacksSize)
+        {
+            error = $"MTM_CoreCallbacks sizeof={sizeof(MTM_CoreCallbacks)} != {ExpectedCoreCallbacksSize}";
+            return false;
+        }
+        if (sizeof(MTM_CoreContext) != ExpectedCoreContextSize)
+        {
+            error = $"MTM_CoreContext sizeof={sizeof(MTM_CoreContext)} != {ExpectedCoreContextSize}";
+            return false;
+        }
+
+        MTM_CoreContext ctx = default;
+        byte* cb = (byte*)&ctx;
+        if ((byte*)&ctx.apiVersion - cb != 4 ||
+            (byte*)&ctx.gameBase - cb != 8 ||
+            (byte*)&ctx.gameSize - cb != 16 ||
+            (byte*)&ctx.hasMainThreadTick - cb != 20 ||
+            (byte*)&ctx.directorPtr - cb != 24 ||
+            (byte*)&ctx.housePtr - cb != 32 ||
+            ctx.activeScene - cb != 40 ||
+            ctx.activeTurnTaker - cb != 104)
+        {
+            error = "MTM_CoreContext field offset mismatch against modthemew_api.h";
+            return false;
+        }
+
+        MTM_CoreCallbacks cbs = default;
+        byte* kb = (byte*)&cbs;
+        if ((byte*)&cbs.ResolveTarget - kb != 8 ||
+            (byte*)&cbs.RequestReloadMods - kb != 48 ||
+            (byte*)&cbs.EnqueueMainThread - kb != 56 ||
+            (byte*)&cbs.GetCoreContext - kb != 96 ||
+            (byte*)&cbs.RegisterMenuAction - kb != 104 ||
+            (byte*)&cbs.RegisterDevRpcHandler - kb != 120 ||
+            (byte*)&cbs.CallCoreService - kb != 136)
+        {
+            error = "MTM_CoreCallbacks field offset mismatch against modthemew_api.h";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Register ModTheMew.dll's API v3 callbacks with ModTheMewBoot.dll (idempotent).</summary>
     public static void RegisterWithBootHost()
     {
         if (Interlocked.CompareExchange(ref _bridgeRegistered, 1, 0) != 0)
@@ -100,15 +178,26 @@ public static unsafe class CoreBridge
                 FireCustomEvent = (nint)(delegate* unmanaged[Cdecl]<byte*, byte*, int>)&FireCustomEvent,
                 EvalLua = (nint)(delegate* unmanaged[Cdecl]<byte*, byte*, int, int>)&EvalLuaFromNative,
                 RequestReloadMods = (nint)(delegate* unmanaged[Cdecl]<void>)&RequestReloadFromNative,
+                EnqueueMainThread = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&EnqueueMainThreadNative,
+                RegisterTick = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int>)&RegisterTickNative,
+                UnregisterTick = (nint)(delegate* unmanaged[Cdecl]<int, int>)&UnregisterTickNative,
+                SubscribeEvent = (nint)(delegate* unmanaged[Cdecl]<byte*, nint, nint, int>)&SubscribeEventNative,
+                UnsubscribeEvent = (nint)(delegate* unmanaged[Cdecl]<int, int>)&UnsubscribeEventNative,
+                GetCoreContext = (nint)(delegate* unmanaged[Cdecl]<MTM_CoreContext*, int>)&GetCoreContextNative,
+                RegisterMenuAction = (nint)(delegate* unmanaged[Cdecl]<byte*, byte*, nint, nint, int>)&RegisterMenuActionNative,
+                UnregisterMenuAction = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&UnregisterMenuActionNative,
+                RegisterDevRpcHandler = (nint)(delegate* unmanaged[Cdecl]<byte*, nint, nint, int>)&RegisterDevRpcHandlerNative,
+                UnregisterDevRpcHandler = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&UnregisterDevRpcHandlerNative,
+                CallCoreService = (nint)(delegate* unmanaged[Cdecl]<byte*, void*, int, void*, int, int*, int>)&CallCoreServiceNative,
             };
 
             int rc = MTM_RegisterCoreBridge(&cbs);
-            ModTheMewCore.Log($"[CoreBridge] Registered API v{ApiVersion} bridge with ModTheMewBoot.dll (rc={rc})");
+            ModTheMewCore.Log($"[CoreBridge] Registered API v{ApiVersion} bridge with ModTheMewBoot.dll (structSize={cbs.structSize}, rc={rc})");
         }
         catch (Exception ex)
         {
-            // Graceful fallback when loaded outside ModTheMewBoot v2 (e.g. offline unit harness)
-            ModTheMewCore.Log($"[CoreBridge] Boot host v2 registration unavailable: {ex.Message}");
+            // Graceful fallback when loaded outside ModTheMewBoot v3 (e.g. offline unit harness)
+            ModTheMewCore.Log($"[CoreBridge] Boot host v{ApiVersion} registration unavailable: {ex.Message}");
         }
     }
 
@@ -128,7 +217,7 @@ public static unsafe class CoreBridge
         }
         catch
         {
-            // Graceful degradation when running without ModTheMewBoot v2
+            // Graceful degradation when running without ModTheMewBoot v3
         }
     }
 
@@ -210,7 +299,11 @@ public static unsafe class CoreBridge
             string? ev = Marshal.PtrToStringUTF8((nint)eventNameUtf8);
             if (string.IsNullOrEmpty(ev)) return 0;
             string payload = payloadUtf8 != null ? (Marshal.PtrToStringUTF8((nint)payloadUtf8) ?? "") : "";
-            return LuaEngine.EmitNativeEvent(ev, payload) ? 1 : 0;
+            long before = EventBus.NativeDispatchCount;
+            bool ok = LuaEngine.EmitNativeEvent(ev, payload);
+            if (EventBus.NativeDispatchCount == before && EventBus.HasNativeSubscribers(ev))
+                ok = EventBus.DispatchNativeOnly(ev, payload);
+            return ok ? 1 : 0;
         }
         catch (Exception ex)
         {
@@ -278,6 +371,147 @@ public static unsafe class CoreBridge
     private static void RequestReloadFromNative()
     {
         ModRegistry.ScheduleReloadOnMainThread();
+    }
+
+    // ── ABI v3 Direct Exports & Boot Bridge Callbacks ────────────────
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_EnqueueMainThread", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int EnqueueMainThreadNative(nint cbPtr, nint userData)
+    {
+        try { return CoreThread.EnqueueNativeMainThread(cbPtr, userData); }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_RegisterTick", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int RegisterTickNative(nint cbPtr, nint userData)
+    {
+        try { return CoreThread.RegisterTick(cbPtr, userData); }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_UnregisterTick", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int UnregisterTickNative(int handle)
+    {
+        if (handle <= 0) return -1;
+        try { return CoreThread.UnregisterTick(handle) ? 0 : -7; }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_SubscribeEvent", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int SubscribeEventNative(byte* eventNameUtf8, nint cbPtr, nint userData)
+    {
+        try
+        {
+            if (eventNameUtf8 == null || cbPtr == 0) return -1;
+            string? ev = Marshal.PtrToStringUTF8((nint)eventNameUtf8);
+            if (string.IsNullOrWhiteSpace(ev)) return -1;
+            return EventBus.SubscribeNative(ev, cbPtr, userData);
+        }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_UnsubscribeEvent", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int UnsubscribeEventNative(int handle)
+    {
+        if (handle <= 0) return -1;
+        try { return EventBus.UnsubscribeNative(handle) ? 0 : -7; }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_GetCoreContext", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int GetCoreContextNative(MTM_CoreContext* outCtx)
+    {
+        if (outCtx == null) return -1;
+        int reqSize = outCtx->structSize;
+        if (reqSize > 0 && reqSize < sizeof(MTM_CoreContext))
+            return -1;
+
+        try
+        {
+            NativeMemory.Clear(outCtx, (nuint)sizeof(MTM_CoreContext));
+            var snap = CoreThread.GetCoreContextSnapshot();
+            outCtx->structSize = sizeof(MTM_CoreContext);
+            outCtx->apiVersion = ApiVersion;
+            outCtx->gameBase = snap.GameBase;
+            outCtx->gameSize = snap.GameSize;
+            outCtx->hasMainThreadTick = snap.HasMainThreadTick ? 1 : 0;
+            outCtx->directorPtr = snap.DirectorPtr;
+            outCtx->housePtr = snap.HousePtr;
+            WriteUtf8ToBuffer(snap.ActiveScene, outCtx->activeScene, 64);
+            WriteUtf8ToBuffer(snap.ActiveTurnTaker, outCtx->activeTurnTaker, 64);
+            return 0;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_RegisterMenuAction", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int RegisterMenuActionNative(byte* idUtf8, byte* labelUtf8, nint cbPtr, nint userData)
+    {
+        try
+        {
+            if (idUtf8 == null || labelUtf8 == null || cbPtr == 0) return -1;
+            string? id = Marshal.PtrToStringUTF8((nint)idUtf8);
+            string? label = Marshal.PtrToStringUTF8((nint)labelUtf8);
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(label)) return -1;
+            return CoreMenuRegistry.RegisterMenuAction(id, label, cbPtr, userData);
+        }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_UnregisterMenuAction", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int UnregisterMenuActionNative(byte* idUtf8)
+    {
+        try
+        {
+            if (idUtf8 == null) return -1;
+            string? id = Marshal.PtrToStringUTF8((nint)idUtf8);
+            if (string.IsNullOrWhiteSpace(id)) return -1;
+            return CoreMenuRegistry.UnregisterMenuAction(id);
+        }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_RegisterDevRpcHandler", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int RegisterDevRpcHandlerNative(byte* prefixUtf8, nint cbPtr, nint userData)
+    {
+        try
+        {
+            if (prefixUtf8 == null || cbPtr == 0) return -1;
+            string? prefix = Marshal.PtrToStringUTF8((nint)prefixUtf8);
+            if (string.IsNullOrWhiteSpace(prefix)) return -1;
+            return DevRpc.RegisterHandler(prefix, cbPtr, userData);
+        }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_UnregisterDevRpcHandler", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int UnregisterDevRpcHandlerNative(byte* prefixUtf8)
+    {
+        try
+        {
+            if (prefixUtf8 == null) return -1;
+            string? prefix = Marshal.PtrToStringUTF8((nint)prefixUtf8);
+            if (string.IsNullOrWhiteSpace(prefix)) return -1;
+            return DevRpc.UnregisterHandler(prefix);
+        }
+        catch { return -1; }
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "MTM_CallCoreService", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static int CallCoreServiceNative(byte* serviceUtf8, void* reqPtr, int reqLen, void* outBuf, int outCap, int* outLen)
+    {
+        try
+        {
+            return CoreServiceDispatcher.CallNative(serviceUtf8, reqPtr, reqLen, outBuf, outCap, outLen);
+        }
+        catch
+        {
+            if (outLen != null) *outLen = 0;
+            return -1;
+        }
     }
 
     private static void WriteUtf8ToBuffer(string? text, byte* outBuf, int outCap)

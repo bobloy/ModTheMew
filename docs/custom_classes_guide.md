@@ -1,15 +1,15 @@
-# ModTheMew Custom Classes Guide (v0.10.0)
+# ModTheMew Custom Classes Guide (v0.11.0)
 
-ModTheMew uses a **two-tier architecture** for custom classes so players keep full compatibility with the NexusMods / Mewtator `.gon` ecosystem while modders gain a hot-reloadable Lua scripting SDK:
+ModTheMew uses a **two-tier architecture** for custom classes across **Mewgenics `v1.1` and `v1.2` beta ("Butch Jobs")** so players keep full compatibility with the NexusMods / Mewtator `.gon` ecosystem while modders gain a hot-reloadable Lua scripting SDK:
 
-1. **Tier 1 — Zero-Rewrite Support for ALL External `.gon` / Mewtator / DLC1 Custom Classes**
+1. **Tier 1 — Zero-Rewrite Support for ALL External `.gon` / Mewtator / DLC Custom Classes**
    - Custom classes do **not** need to be rewritten as ModTheMew Lua mods.
-   - At runtime, `src/ClassRegistry.cs` scans live `SpawnDatabase` tables (`classes`, `abilities`, `ability_templates`, `cat_passives`, `mutations`, `items`) and automatically discovers every non-vanilla collar/class loaded via Mewtator, `-modpaths`, `Scratchpost`, or upcoming `DLC1` — alongside any ModTheMew Lua classes.
+   - At runtime, `ClassRegistry` scans live `SpawnDatabase` tables (`classes`, `abilities`, `ability_templates`, `cat_passives`, `mutations`, `items`, plus `v1.2`'s `butch_quest_config` and `butch_quest_rewards` GON tables) and automatically discovers every non-vanilla collar/class loaded via Mewtator, `-modpaths`, `Scratchpost`, or official DLC alongside any ModTheMew Lua classes.
    - Computes a deterministic multiplayer **`contentHash`**:
-     - `"vanilla"` when only the 14 base Mewgenics classes (`Fighter`, `Hunter`, `Mage`, `Medic`, `Tank`, `Thief`, `Colorless`, `Monk`, `Butcher`, `Druid`, `Tinkerer`, `Necromancer`, `Psychic`, `Jester`) are loaded.
+     - `"vanilla"` when only the 14 base Mewgenics classes (`Fighter`, `Hunter`, `Mage`, `Medic`, `Tank`, `Thief`, `Colorless`, `Monk`, `Butcher`, `Druid`, `Tinkerer`, `Necromancer`, `Psychic`, `Jester`) are loaded (identical across `v1.1` and `v1.2` beta).
      - `"modded:<12-hex>"` (SHA-256 over sorted lowercase custom class IDs) whenever 1 or more custom classes are active.
-   - **Pre-Spawn Safety Guard (`CatSpawner` + `mew.classes.validateCat`):** Before spawning any remote `CatData` v19 blob (VS, Co-op, or Prestige Gauntlet), ModTheMew validates its collar, spells, passives, and items against live `SpawnDatabase`. Set `mew.classes.setMissingPolicy("strict")` to refuse unsafe spawns cleanly instead of crashing, or keep `"warn"` (default) to log and emit `"classes.missingModDetected"`.
-   - **Vanilla vs. Modded Pool Protection (`https://mp.mewvoice.com`):**
+   - **Pre-Spawn Safety Guard (`mew.classes.validateCat`):** Before spawning any remote `CatData` v19 blob (when paired with the companion `ModTheMew-MP` plugin for VS, Co-op, or Prestige Gauntlet), ModTheMew validates its collar, spells, passives, and items against live `SpawnDatabase`. Set `mew.classes.setMissingPolicy("strict")` to refuse unsafe spawns cleanly instead of crashing, or keep `"warn"` (default) to log and emit `"classes.missingModDetected"`.
+   - **Vanilla vs. Modded Pool Protection (`ModTheMew-MP` on `https://mp.mewvoice.com`):**
      - **Quick Match (`POST /api/matchmake`):** Pairs strictly by `(protocol, mode, gameVersion, contentHash)`.
      - **Rooms & Lobbies (`POST /api/rooms`, `GET /api/lobbies`, `POST /api/rooms/:code/join`):** Exposes `contentHash` and `customClasses[]`; joining a modded room with mismatched mods returns `409 CONTENT_MISMATCH` naming the required custom classes (unless `allowModMismatch: true`).
      - **Prestige Gauntlet (`/api/gauntlet/*`):** Auto-tags uploaded custom-collar defenders; vanilla challengers never pull modded defenders, while modded challengers prioritize matching-modpack defenders and can also fight vanilla defenders.

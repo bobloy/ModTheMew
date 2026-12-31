@@ -10,7 +10,7 @@ namespace ModTheMew;
 /// <summary>
 /// Live combat roster cache, direct console command execution, and deep Character + Entity
 /// ECS component inspection (v1.1.21239 verified struct offsets + MSVC x64 RTTI decoding).
-/// Combat hook detours are installed via GameResolver in VsHooks.
+/// Combat hook detours are installed via GameResolver.
 /// </summary>
 public static unsafe class CombatHooks
 {
@@ -50,7 +50,11 @@ public static unsafe class CombatHooks
     public const int CHAR_BARRIER_HP    = 1204;   // 0x4B4 int32 shield
     public const int CHAR_LIVES         = 1208;   // 0x4B8 int32 divine_shield
     public const int CHAR_MAX_HP        = 1212;   // 0x4BC int32 max_health
-    public const int CHAR_IS_DEAD       = 1218;   // 0x4C2 bool dead
+    public const int CHAR_IS_DEAD         = 1218;   // 0x4C2 bool dead
+    public const int CHAR_COUNT_AS_DEAD   = 0x4C3;  // byte count_as_dead
+    public const int CHAR_POSSIBLY_REVIVING = 0x4C4; // byte possibly_reviving
+    public const int CHAR_PASSIVES_DEAD   = 0x4C5;  // byte passives_dead
+    public const int CHAR_DIED_TO_DAMAGE  = 0x4C7;  // byte died_to_damage
     public const int CHAR_STR           = 1440;   // 0x5A0 int32 base_strength
     public const int CHAR_DEX           = 1444;
     public const int CHAR_CON           = 1448;
@@ -73,13 +77,19 @@ public static unsafe class CombatHooks
     public const int CHAR_IS_INANIMATE  = 3291;   // byte
     public const int CHAR_IS_CHAMPION   = 3294;   // byte
     public const int CHAR_IS_ELITE      = 3295;   // byte
-    public const int CHAR_TYPE          = 3316;   // int32: 0=Enemy, 1=Small, 2=Boss, 3=Cat, 4=Object
+    public const int CHAR_TYPE            = 3316;   // int32: 0=Enemy, 1=Small, 2=Boss, 3=Cat, 4=Object
+    public const int CHAR_BASIC_MOVES_USED = 0xD3C; // int32 basic_moves_used
+    public const int CHAR_SPELLS_USED     = 0xD44;  // int32 spells_used
+    public const int CHAR_CACHED_PASSIVES = 0xE70;  // podvector<Passive*>: +0 cap, +4 count, +8 data
+    public const int CHAR_CACHED_AURAS    = 0xE80;  // podvector<Passive*>: +0 cap, +4 count, +8 data
 
-    // ── TurnControl pointer chain offsets (v1.1.21239 verified) ──────
+    // ── TurnControl pointer chain offsets (v1.1 + v1.2 verified) ─────
+    public const int TYPEID_TURN_CONTROL = 2133;   // v1.1 baseline; runtime uses GameResolver.TypeIdTurnControl (2133 v1.1 -> 2141 v1.2)
+    public const int TURN_CONTROL_MIN_SIZE = 0x178;
     public const int TC_CTX              = 0x18;
     public const int CTX_ENTITY          = 0x08;
     public const int ENTITY_STATE_BLK    = 0x20;
-    public const int STATE_BLK_CHAR_LIST = 0x1F90;
+    public const int STATE_BLK_CHAR_LIST = 0x1F90; // Character (505 * 0x10); runtime uses GameOffsets.SceneCharListOffset
     public const int CHAR_LIST_COUNT     = 12;
     public const int CHAR_LIST_DATA      = 16;
 
@@ -99,7 +109,7 @@ public static unsafe class CombatHooks
     private const int GON_OBJECT_NAME         = 0x88;
 
     public static nint LastTurnControl => _lastTurnControl;
-    public static string LastActiveFighterName => VsHooks.ActiveTurnTaker;
+    public static string LastActiveFighterName => CoreCombatUtil.ActiveTurnTaker;
     public static bool IsCommandReady => _consoleProcessorThis != 0;
 
     public static void Init(nint gameBase)
@@ -117,7 +127,7 @@ public static unsafe class CombatHooks
         HookConsoleProcessor();
     }
 
-    /// <summary>Backwards-compatible no-op; combat hooks are installed via GameResolver in VsHooks.</summary>
+    /// <summary>Backwards-compatible no-op; combat hooks are installed via GameResolver.</summary>
     public static void HookCombatFunctions(nint gameBase)
     {
         _gameBase = gameBase;
@@ -142,8 +152,9 @@ public static unsafe class CombatHooks
 
         try
         {
-            _consoleProcessorOriginal = Hooker.Hook(funcStart,
-                (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&ConsoleProcessorDetour);
+            Hooker.Hook(funcStart,
+                (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&ConsoleProcessorDetour,
+                out _consoleProcessorOriginal);
             ModTheMewCore.Log($"[Console] Command processor hooked @ RVA 0x{Scanner.ToRva(funcStart, _gameBase):X}");
         }
         catch (Exception ex)
@@ -244,32 +255,133 @@ public static unsafe class CombatHooks
     }
 
     /// <summary>
-    /// Refresh the live combatant cache instantaneously from TurnControl+0x18 -> +0x08 -> +0x20 -> +0x1F90.
+    /// Pure read-only validation proving `ptr` is a live, non-deleted `TurnControl` component
+    /// registered in its owning `Scene`'s `ComponentLists[TypeIdTurnControl]` (`Scene+0x18`).
+    /// Never invokes vtable methods, so passing arbitrary pointers (e.g. LevelLoader args) is safe.
+    /// </summary>
+    public static bool IsValidTurnControl(nint ptr)
+    {
+        if (ptr == 0 || !ModTheMewCore.IsReadablePub(ptr, TURN_CONTROL_MIN_SIZE))
+            return false;
+        if (*(byte*)(ptr + COMP_DELETED) != 0)
+            return false;
+
+        nint ctx = *(nint*)(ptr + TC_CTX);
+        if (ctx == 0 || !ModTheMewCore.IsReadablePub(ctx, CTX_ENTITY + 8))
+            return false;
+
+        nint scene = *(nint*)(ctx + CTX_ENTITY);
+        if (scene == 0 || !ModTheMewCore.IsReadablePub(scene, ENTITY_STATE_BLK + 8))
+            return false;
+
+        nint compScene = *(nint*)(ptr + CHAR_WORLD);
+        if (compScene != 0 && compScene != scene)
+            return false;
+
+        if (!ModTheMewCore.IsReadablePub(scene + 0x18, 8))
+            return false;
+        nint rawLists = *(nint*)(scene + 0x18);
+        if (rawLists == 0)
+            return false;
+
+        nint tcVec = rawLists + GameResolver.TypeIdTurnControl * 0x10;
+        if (!ModTheMewCore.IsReadablePub(tcVec, 0x10))
+            return false;
+
+        int tcCount = *(int*)(tcVec + 0x04);
+        nint tcItems = *(nint*)(tcVec + 0x08);
+        if (tcCount <= 0 || tcCount > 16 || tcItems == 0 || !ModTheMewCore.IsReadablePub(tcItems, tcCount * 8))
+            return false;
+
+        for (int i = 0; i < tcCount; i++)
+        {
+            if (*(nint*)(tcItems + i * 8) == ptr)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Locate and validate the active `TurnControl` component on `scene`.</summary>
+    public static nint FindTurnControlInScene(nint scene)
+    {
+        if (scene == 0) return 0;
+        nint tc = CoreThread.GetFirstSceneComponent(scene, GameResolver.TypeIdTurnControl);
+        return IsValidTurnControl(tc) ? tc : 0;
+    }
+
+    /// <summary>
+    /// Resolve a validated active `TurnControl*` in priority order:
+    ///   1. `preferredTc` (if valid `Scene[TypeIdTurnControl]` component)
+    ///   2. `Scene[TypeIdTurnControl]` on `preferredScene` (if provided)
+    ///   3. Cached `_lastTurnControl` (if still live and valid)
+    ///   4. `Scene[TypeIdTurnControl]` on `MewDirector`'s active `"Battle"` scene.
+    /// </summary>
+    public static nint ResolveActiveTurnControl(nint preferredTc = 0, nint preferredScene = 0)
+    {
+        if (preferredTc != 0 && IsValidTurnControl(preferredTc))
+        {
+            _lastTurnControl = preferredTc;
+            return preferredTc;
+        }
+
+        if (preferredScene != 0)
+        {
+            nint sceneTc = FindTurnControlInScene(preferredScene);
+            if (sceneTc != 0)
+            {
+                _lastTurnControl = sceneTc;
+                return sceneTc;
+            }
+        }
+
+        nint cached = _lastTurnControl;
+        if (cached != 0)
+        {
+            if (IsValidTurnControl(cached))
+                return cached;
+            _lastTurnControl = 0;
+        }
+
+        nint battleScene = CoreThread.FindActiveScenePtr("Battle");
+        if (battleScene != 0)
+        {
+            nint battleTc = FindTurnControlInScene(battleScene);
+            if (battleTc != 0)
+            {
+                _lastTurnControl = battleTc;
+                return battleTc;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Refresh the live combatant cache instantaneously from TurnControl+0x18 -> +0x08 -> +0x18/+0x20 -> Character list.
+    /// Validates `turnControlPtr` against `Scene.ComponentLists[TypeIdTurnControl]` before caching `_lastTurnControl`.
     /// </summary>
     public static int RefreshFromTurnControl(nint turnControlPtr, bool verbose = false)
     {
-        if (turnControlPtr == 0) return 0;
+        if (!IsValidTurnControl(turnControlPtr)) return 0;
         _lastTurnControl = turnControlPtr;
 
-        if (!ModTheMewCore.IsReadablePub(turnControlPtr, TC_CTX + 8)) return 0;
         nint ctx = *(nint*)(turnControlPtr + TC_CTX);
-        if (ctx == 0 || !ModTheMewCore.IsReadablePub(ctx, CTX_ENTITY + 8)) return 0;
         nint entity = *(nint*)(ctx + CTX_ENTITY);
-        if (entity == 0 || !ModTheMewCore.IsReadablePub(entity, ENTITY_STATE_BLK + 8)) return 0;
+        int charListOff = GameOffsets.SceneCharListOffset;
         int count = 0;
         nint data = 0;
         bool haveRawList = false;
 
-        // Prefer `Scene+0x18` (`ComponentLists[505]`): it is updated synchronously on every
-        // `SpawnWithCatData` / `Component::Destroy` call, whereas `Scene+0x20` (`CachedActiveComponentLists[505]`)
+        // Prefer `Scene+0x18` (`ComponentLists[TypeIdCharacter]`): it is updated synchronously on every
+        // `SpawnWithCatData` / `Component::Destroy` call, whereas `Scene+0x20` (`CachedActiveComponentLists[TypeIdCharacter]`)
         // is lazily rebuilt on the next `Scene::UpdateCachedList` (and can temporarily hold stale destroyed
-        // cover props or omit newly spawned VS cats right after `ArenaMapLoader.ApplyArenaLayout` + `StartMatch`).
+        // cover props or omit newly spawned cats right after arena layout / match setup).
         if (ModTheMewCore.IsReadablePub(entity + 0x18, 8))
         {
             nint rawLists = *(nint*)(entity + 0x18);
-            if (rawLists != 0 && ModTheMewCore.IsReadablePub(rawLists + STATE_BLK_CHAR_LIST, 0x10))
+            if (rawLists != 0 && ModTheMewCore.IsReadablePub(rawLists + charListOff, 0x10))
             {
-                nint rawVec = rawLists + STATE_BLK_CHAR_LIST;
+                nint rawVec = rawLists + charListOff;
                 int rawCount = *(int*)(rawVec + 0x04);
                 nint rawData = *(nint*)(rawVec + 0x08);
                 if (rawCount >= 0 && rawCount <= 512 && (rawCount == 0 || (rawData != 0 && ModTheMewCore.IsReadablePub(rawData, rawCount * 8))))
@@ -284,8 +396,8 @@ public static unsafe class CombatHooks
         if (!haveRawList)
         {
             nint stateBlk = *(nint*)(entity + ENTITY_STATE_BLK);
-            if (stateBlk == 0 || !ModTheMewCore.IsReadablePub(stateBlk, STATE_BLK_CHAR_LIST + 8)) return 0;
-            nint charList = *(nint*)(stateBlk + STATE_BLK_CHAR_LIST);
+            if (stateBlk == 0 || !ModTheMewCore.IsReadablePub(stateBlk, charListOff + 8)) return 0;
+            nint charList = *(nint*)(stateBlk + charListOff);
             if (charList == 0 || !ModTheMewCore.IsReadablePub(charList, CHAR_LIST_DATA + 8)) return 0;
             count = *(int*)(charList + CHAR_LIST_COUNT);
             data = *(nint*)(charList + CHAR_LIST_DATA);
@@ -401,8 +513,8 @@ public static unsafe class CombatHooks
 
     public static (int activeFighter, int damage, int statRecompute, int turnStart) GetHookCounts()
     {
-        var vs = VsHooks.GetCounts();
-        return (vs.begin, 0, _recomputeCallCount, vs.begin);
+        var counts = CoreCombatUtil.GetTurnCounts();
+        return (counts.begin, 0, _recomputeCallCount, counts.begin);
     }
 
     /// <summary>Backwards-compatible instant combat cache refresh (replaces retired heap stat scan).</summary>
@@ -463,8 +575,21 @@ public static unsafe class CombatHooks
         public int Shield { get; init; }
         public int DivineShield { get; init; }
         public bool Dead { get; init; }
+        public bool CountAsDead { get; init; }
+        public bool PossiblyReviving { get; init; }
+        public bool PassivesDead { get; init; }
+        public bool DiedToDamage { get; init; }
         public bool IsPlayerCat { get; init; }
         public bool IsSummon { get; init; }
+        public bool IsChampion { get; init; }
+        public bool IsElite { get; init; }
+        public int BaseMove { get; init; }
+        public int Initiative { get; init; }
+        public int ManaRegen { get; init; }
+        public int HpRegen { get; init; }
+        public int CritChance { get; init; }
+        public int BasicMovesUsed { get; init; }
+        public int SpellsUsed { get; init; }
         public int Type { get; init; }
         public int Faction { get; init; }
         public int BrainFaction { get; init; }
@@ -536,16 +661,30 @@ public static unsafe class CombatHooks
             int divineShield = *(int*)(ch + CHAR_LIVES);
             int maxHp = *(int*)(ch + CHAR_MAX_HP);
             bool dead = *(byte*)(ch + CHAR_IS_DEAD) != 0;
+            bool countAsDead = *(byte*)(ch + CHAR_COUNT_AS_DEAD) != 0;
+            bool possiblyReviving = *(byte*)(ch + CHAR_POSSIBLY_REVIVING) != 0;
+            bool passivesDead = *(byte*)(ch + CHAR_PASSIVES_DEAD) != 0;
+            bool diedToDamage = *(byte*)(ch + CHAR_DIED_TO_DAMAGE) != 0;
             bool isPlayer = *(byte*)(ch + CHAR_IS_PLAYER) != 0;
             bool isSummon = *(byte*)(ch + CHAR_IS_SUMMON) != 0;
+            bool isChampion = *(byte*)(ch + CHAR_IS_CHAMPION) != 0;
+            bool isElite = *(byte*)(ch + CHAR_IS_ELITE) != 0;
+            int baseMove = *(int*)(ch + CHAR_BASE_MOVE);
+            int initiative = *(int*)(ch + CHAR_INITIATIVE);
+            int manaRegen = *(int*)(ch + CHAR_MANA_REGEN);
+            int hpRegen = *(int*)(ch + CHAR_HP_REGEN);
+            int critChance = *(int*)(ch + CHAR_CRIT_CHANCE);
+            bool hasUsageCounters = ModTheMewCore.IsReadablePub(ch + CHAR_BASIC_MOVES_USED, 12);
+            int basicMovesUsed = hasUsageCounters ? *(int*)(ch + CHAR_BASIC_MOVES_USED) : 0;
+            int spellsUsed = hasUsageCounters ? *(int*)(ch + CHAR_SPELLS_USED) : 0;
             int charType = ModTheMewCore.IsReadablePub(ch + CHAR_TYPE, 4) ? *(int*)(ch + CHAR_TYPE) : -1;
 
             int faction = *(int*)(ch + CHAR_FACTION);
             int brainFaction = *(int*)(ch + CHAR_BRAIN_FACTION);
             int dispFaction = *(int*)(ch + CHAR_DISP_FACTION);
 
-            bool hasTile = SyncEngine.TryGetTile(ch, out int tileX, out int tileY);
-            SyncEngine.TryGetFacing(ch, out int facingX, out int facingY);
+            bool hasTile = CoreCombatUtil.TryGetTile(ch, out int tileX, out int tileY);
+            CoreCombatUtil.TryGetFacing(ch, out int facingX, out int facingY);
 
             string brainTypeName = "";
             if (brainPtr != 0 && TryReadRttiInfo(brainPtr, out string btShort, out _, out _, out _, out _, out _, out _))
@@ -586,8 +725,21 @@ public static unsafe class CombatHooks
                 Shield = shield,
                 DivineShield = divineShield,
                 Dead = dead,
+                CountAsDead = countAsDead,
+                PossiblyReviving = possiblyReviving,
+                PassivesDead = passivesDead,
+                DiedToDamage = diedToDamage,
                 IsPlayerCat = isPlayer,
                 IsSummon = isSummon,
+                IsChampion = isChampion,
+                IsElite = isElite,
+                BaseMove = baseMove,
+                Initiative = initiative,
+                ManaRegen = manaRegen,
+                HpRegen = hpRegen,
+                CritChance = critChance,
+                BasicMovesUsed = basicMovesUsed,
+                SpellsUsed = spellsUsed,
                 Type = charType,
                 Faction = faction,
                 BrainFaction = brainFaction,
@@ -630,7 +782,7 @@ public static unsafe class CombatHooks
             nint[] fixedSlots = { *(nint*)(ch + 0xD0), *(nint*)(ch + 0xD8), *(nint*)(ch + 0xE0) };
             foreach (nint ab in fixedSlots)
             {
-                string n = ActionCodec.ReadAbilityGonName(ab);
+                string n = CoreCombatUtil.ReadAbilityGonName(ab);
                 if (!string.IsNullOrEmpty(n) && !list.Contains(n)) list.Add(n);
             }
 
@@ -640,7 +792,7 @@ public static unsafe class CombatHooks
             {
                 for (int i = 0; i < spellCount; i++)
                 {
-                    string n = ActionCodec.ReadAbilityGonName(*(nint*)(spellData + i * 8));
+                    string n = CoreCombatUtil.ReadAbilityGonName(*(nint*)(spellData + i * 8));
                     if (!string.IsNullOrEmpty(n) && !list.Contains(n)) list.Add(n);
                 }
             }
@@ -734,7 +886,7 @@ public static unsafe class CombatHooks
         }
     }
 
-    private static bool TryReadRttiInfo(
+    internal static bool TryReadRttiInfo(
         nint objPtr,
         out string shortName,
         out string rawRtti,
@@ -900,6 +1052,10 @@ public static unsafe class CombatHooks
         public string Name = "";
         public int Hp, MaxHp, BarrierHp, Lives;
         public bool IsDead, IsPlayerCat;
+        public bool CountAsDead, PossiblyReviving, PassivesDead, DiedToDamage;
+        public bool IsSummon, IsChampion, IsElite;
+        public int BaseMove, Initiative, ManaRegen, HpRegen, CritChance;
+        public int BasicMovesUsed, SpellsUsed;
         public int Str, Dex, Con, Int, Spd, Cha, Lck;
         public int Type;
         public nint Ptr;
@@ -909,16 +1065,32 @@ public static unsafe class CombatHooks
     {
         if (charPtr == 0 || !ModTheMewCore.IsReadablePub(charPtr, 3320)) return null;
 
+        bool hasUsageCounters = ModTheMewCore.IsReadablePub(charPtr + CHAR_BASIC_MOVES_USED, 12);
+
         return new FighterInfo
         {
             Ptr = charPtr,
             Name = SafeReadWString(charPtr + CHAR_NAME),
             IsPlayerCat = *(byte*)(charPtr + CHAR_IS_PLAYER) != 0,
+            IsSummon = *(byte*)(charPtr + CHAR_IS_SUMMON) != 0,
+            IsChampion = *(byte*)(charPtr + CHAR_IS_CHAMPION) != 0,
+            IsElite = *(byte*)(charPtr + CHAR_IS_ELITE) != 0,
             Hp = *(int*)(charPtr + CHAR_HP),
             MaxHp = *(int*)(charPtr + CHAR_MAX_HP),
             BarrierHp = *(int*)(charPtr + CHAR_BARRIER_HP),
             Lives = *(int*)(charPtr + CHAR_LIVES),
             IsDead = *(byte*)(charPtr + CHAR_IS_DEAD) != 0,
+            CountAsDead = *(byte*)(charPtr + CHAR_COUNT_AS_DEAD) != 0,
+            PossiblyReviving = *(byte*)(charPtr + CHAR_POSSIBLY_REVIVING) != 0,
+            PassivesDead = *(byte*)(charPtr + CHAR_PASSIVES_DEAD) != 0,
+            DiedToDamage = *(byte*)(charPtr + CHAR_DIED_TO_DAMAGE) != 0,
+            BaseMove = *(int*)(charPtr + CHAR_BASE_MOVE),
+            Initiative = *(int*)(charPtr + CHAR_INITIATIVE),
+            ManaRegen = *(int*)(charPtr + CHAR_MANA_REGEN),
+            HpRegen = *(int*)(charPtr + CHAR_HP_REGEN),
+            CritChance = *(int*)(charPtr + CHAR_CRIT_CHANCE),
+            BasicMovesUsed = hasUsageCounters ? *(int*)(charPtr + CHAR_BASIC_MOVES_USED) : 0,
+            SpellsUsed = hasUsageCounters ? *(int*)(charPtr + CHAR_SPELLS_USED) : 0,
             Str = *(int*)(charPtr + CHAR_STR),
             Dex = *(int*)(charPtr + CHAR_DEX),
             Con = *(int*)(charPtr + CHAR_CON),
@@ -943,8 +1115,9 @@ public static unsafe class CombatHooks
         if (!ModTheMewCore.IsReadablePub(entity, ENTITY_STATE_BLK + 8)) return fighters;
         nint stateBlk = *(nint*)(entity + ENTITY_STATE_BLK);
 
-        if (!ModTheMewCore.IsReadablePub(stateBlk, STATE_BLK_CHAR_LIST + 8)) return fighters;
-        nint charList = *(nint*)(stateBlk + STATE_BLK_CHAR_LIST);
+        int charListOff = GameOffsets.SceneCharListOffset;
+        if (!ModTheMewCore.IsReadablePub(stateBlk, charListOff + 8)) return fighters;
+        nint charList = *(nint*)(stateBlk + charListOff);
 
         if (!ModTheMewCore.IsReadablePub(charList, CHAR_LIST_DATA + 8)) return fighters;
         int count = *(int*)(charList + CHAR_LIST_COUNT);
@@ -981,5 +1154,10 @@ public static unsafe class CombatHooks
                     return;
             }
         }
+
+        // Fallback for empty / combat_debug_nocats Battle scenes where LevelLoader args are not TurnControl*
+        nint liveTc = ResolveActiveTurnControl();
+        if (liveTc != 0)
+            RefreshFromTurnControl(liveTc, verbose: false);
     }
 }

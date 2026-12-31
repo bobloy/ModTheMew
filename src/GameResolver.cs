@@ -79,7 +79,7 @@ public static class GameResolver
         // TurnControl::NextTurn — advances turn order & exposes live Character list via TurnControl+0x18.
         ("TurnControlNextTurn", new[] {
             "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 28 EF FF FF B8 D8 11 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 C0 11 00 00 48 8B F1 45 33 ED E8 ?? ?? ?? ?? 44 38 A8 A8 01 00 00",
-            "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 ?? ?? 00 00 48 8B F1 45 33 ED E8 ?? ?? ?? ?? 44 38 A8 A8 01 00 00",
+            "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 ?? ?? 00 00 48 8B F1 45 33 ED E8 ?? ?? ?? ?? 44 38 A8 ?? ?? 00 00 0F 85 ?? ?? ?? ?? 44 38 A8 ?? ?? 00 00",
         }),
 
         // PlayerBrain::OnRequestAction — human player action decision hook (lock/inject opponent turns).
@@ -106,7 +106,7 @@ public static class GameResolver
         // Level::update — battle level update tick.
         ("LevelUpdate", new[] {
             "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A8 48 81 EC 18 01 00 00 0F 29 70 A8 0F 29 78 98 44 0F 29 40 88 44 0F 29 88 78 FF FF FF 4C 8B F1 48 8D 44 24 50 48 89 45 60 48 8D 91 B0 01 00 00",
-            "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? 01 00 00 0F 29 70 ?? 0F 29 78 ?? 44 0F 29 40 ?? 44 0F 29 88 ?? FF FF FF 4C 8B F1 48 8D 44 24 50 48 89 45 60 48 8D 91 B0 01 00 00",
+            "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? 01 00 00 0F 29 70 ?? 0F 29 78 ?? 44 0F 29 40 ?? 44 0F 29 88 ?? FF FF FF 4C 8B F1 48 8D 44 24 50 48 89 45 60 48 8D 91 ?? ?? 00 00",
         }),
 
         // CatDatabase::get_cat — cat lookup by ID (retired-cat enumeration/spawning).
@@ -199,6 +199,7 @@ public static class GameResolver
         // glaiel::Character::ReceiveDamage(const DamageInstance&)
         ("CharacterReceiveDamage", new[] {
             "48 8B C4 48 89 58 10 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 28 F8 FF FF",
+            "48 8B C4 48 89 58 10 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 0F 29 70 ?? 0F 29 78 ?? 44 0F 29 40 ?? 4C 8B F1 45 33 E4 44 89 A5 ?? ?? 00 00 48 8B 81 80 00 00 00 44 38 A0 90 00 00 00",
         }),
 
         // glaiel::Character::receive_damage_passives(DamageInstance&, const CustomVectorInterface<Character*>*, bool)
@@ -295,7 +296,7 @@ public static class GameResolver
 
         // glaiel::Character::FindAbility(const std::string&, bool)
         ("CharacterFindAbility", new[] {
-            "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D 6C 24 C9 48 81 EC C0 00 00 00",
+            "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D 6C 24 C9 48 81 EC C0 00 00 00 45 0F B6 E8 48 8B FA 48 8B F1 48 8B 5A 10 48 8B CA 4C 8B 72 18 49 83 FE 0F 76 ?? 48 8B 0A 48 83 FB 04",
         }),
 
         // glaiel::SpawnDatabase::CreateAbility(Character*, std::string, Ability*)
@@ -338,11 +339,13 @@ public static class GameResolver
         // glaiel::House::EndDay()
         ("HouseEndDay", new[] {
             "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 58 D4 FF FF",
+            "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 ?? ?? 00 00 0F 29 BC 24 ?? ?? 00 00 44 0F 29 84 24 ?? ?? 00 00 44 0F 29 8C 24 ?? ?? 00 00 44 0F 29 94 24 ?? ?? 00 00 44 0F 29 9C 24 ?? ?? 00 00 44 0F 29 A4 24 ?? ?? 00 00 44 0F 29 AC 24 ?? ?? 00 00 44 0F 29 B4 24 ?? ?? 00 00 44 0F 29 BC 24 ?? ?? 00 00",
         }),
 
         // glaiel::House::BeginDay()
         ("HouseBeginDay", new[] {
             "48 8B C4 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D8 00 00 00",
+            "48 8B C4 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? 00 00 00 0F 29 70 A8 0F 29 78 98 44 0F 29 40 88 44 0F 29 88 78 FF FF FF 4C 8B E1 33 F6 48 8B 0D ?? ?? ?? ?? 48 8B 89 A8 05 00 00",
         }),
 
         // glaiel::ButchBox::try_place_cat(HouseCat*)
@@ -470,8 +473,10 @@ public static class GameResolver
         }),
 
         // glaiel::MewDirector* glaiel::Component::FindObjectOfTypeAnywhere<glaiel::MewDirector>()
+        // v1.1 TypeID=1292 (0x50C), v1.2 TypeID=1295 (0x50F); runtime also backstops via TypeIdMewDirector RTTI.
         ("FindMewDirectorAnywhere", new[] {
             "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 69 18 33 F6 48 8B 45 08 48 8B 10 48 8B 42 08 48 2B 02 48 C1 F8 03 48 85 C0 74 ?? 33 FF 0F 1F 40 00 66 0F 1F 84 00 00 00 00 00 48 8B 02 48 8B 1C 07 80 BB DB 04 00 00 00 75 ?? BA 0C 05 00 00",
+            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 69 18 33 F6 48 8B 45 08 48 8B 10 48 8B 42 08 48 2B 02 48 C1 F8 03 48 85 C0 74 ?? 33 FF 0F 1F 40 00 66 0F 1F 84 00 00 00 00 00 48 8B 02 48 8B 1C 07 80 BB DB 04 00 00 00 75 ?? BA 0F 05 00 00",
         }),
 
         // glaiel::Scene* glaiel::Director::GetScene(std::string sceneName)
@@ -509,9 +514,12 @@ public static class GameResolver
             "48 89 5C 24 20 55 48 83 EC 50 80 B9 B0 04 00 00 00",
         }),
 
-        // glaiel::MainMenu* glaiel::Scene::Create<glaiel::MainMenu>()
+        // glaiel::MainMenu* glaiel::Scene::Create<glaiel::MainMenu>() (v1.1 1-arg: Scene*)
+        // or glaiel::Scene::CreateComponent<glaiel::MainMenu>(Entity*) (v1.2 2-arg: Scene*, Entity*;
+        // MSVC inlined Scene::Create<MainMenu> into callers in v1.2; check SceneCreateMainMenuTakesEntity).
         ("SceneCreateMainMenu", new[] {
             "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B F9 80 B9 B0 04 00 00 00 74 ?? 33 C0 48 8B 5C 24 38 48 8B 74 24 40 48 83 C4 20 5F C3 E8 ?? ?? ?? ?? 48 8B F0 80 BF B0 04 00 00 00 74 ??",
+            "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B EA 48 8B D9 80 B9 B0 04 00 00 00 74 ?? 33 C0 E9 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B F8 48 89 44 24 30 48 85 C0 74 ?? 33 D2 41 B8 D0 00 00 00 48 8B C8 E8 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 48 8B F8 EB ?? 33 FF 48 89 6F 18 48 89 5F 20 48 8B 03 48 89 47 28 48 8B D7 48 8B CB E8 ?? ?? ?? ?? 0F B6 47 0C 24 FC 0C 04 88 47 0C 8B B3 DC 00 00 00 8B 83 D8 00 00 00 3B F0 75 ?? 0F 57 C0 F2 48 0F 2A C0 F2 0F 59 05 ?? ?? ?? ?? F2 48 0F 2C F0 48 8B 8B E0 00 00 00 83 FE 02 73 ?? BE 02 00 00 00 8B D6 48 C1 E2 03 E8 ?? ?? ?? ?? 48 89 83 E0 00 00 00 89 B3 D8 00 00 00 8B 83 DC 00 00 00 3B F0 73 ?? 89 B3 DC 00 00 00 EB ?? 8B F0 8B CE 48 8B 83 E0 00 00 00 48 89 3C C8 FF 83 DC 00 00 00 80 67 0C 07 80 67 0D 80 48 89 7C 24 30 48 8D 4D 20 48 8D 54 24 30 E8 ?? ?? ?? ?? 0F B6 45 19 88 47 0E 48 8B CF E8 ?? ?? FF FF 48 8B C7",
         }),
 
         // void glaiel::Camera::make_main()
@@ -527,6 +535,7 @@ public static class GameResolver
         // void glaiel::MainMenu::init()
         ("MainMenuInit", new[] {
             "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 00 FE FF FF",
+            "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 4C 8B E1 41 BD 0F 00 00 00 4C 89 6D ?? 4C 89 6D ?? F2 0F 10 05 ?? ?? ?? ?? F2 0F 11 45",
         }),
 
         // void glaiel::PauseMenu::SetupMainSidebar(bool animate)
@@ -589,6 +598,83 @@ public static class GameResolver
             "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 48 8B 71 18",
         }),
 
+        // ── Native Flash/SWF Player UI Engine Primitives ──
+
+        // glaiel::RenderCore* glaiel::Scene::CreateComponent<glaiel::RenderCore>(Entity*, int* layers)
+        ("SceneCreateRenderCore", new[] {
+            "40 53 55 41 56 48 83 EC 20 80 B9 B0 04 00 00 00 4D 8B F0 48 8B EA 48 8B D9 74 ?? 33 C0 48 83 C4 20 41 5E 5D 5B C3 48 89 74 24 48 48 8D 0D ?? ?? ?? ?? 48 89 7C 24 50 E8 ?? ?? ?? ?? 48 89 44 24 40 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ??",
+        }),
+
+        // glaiel::Camera* glaiel::Scene::CreateComponent<glaiel::Camera>(Entity*)
+        ("SceneCreateCamera", new[] {
+            "48 89 6C 24 20 57 48 83 EC 20 80 B9 B0 04 00 00 00 48 8B EA 48 8B F9 74 ?? 33 C0 48 8B 6C 24 48 48 83 C4 20 5F C3 48 89 5C 24 38 48 8D 0D ?? ?? ?? ?? 48 89 74 24 40 E8 ?? ?? ?? ?? 48 89 44 24 30 48 8B D8 48 85 C0 0F 84 ?? ?? ?? ?? 33 D2 41 B8 78 01 00 00",
+        }),
+
+        // glaiel::Renderer* glaiel::Scene::CreateComponent<glaiel::Renderer>(Entity*)
+        ("SceneCreateRendererEmpty", new[] {
+            "48 89 5C 24 20 55 48 83 EC 20 80 B9 B0 04 00 00 00 48 8B EA 48 8B D9 74 ?? 33 C0 48 8B 5C 24 48 48 83 C4 20 5D C3 48 89 74 24 38 48 8D 0D ?? ?? ?? ?? 48 89 7C 24 40 E8 ?? ?? ?? ?? 48 89 44 24 30 48 8B F8 48 85 C0 74 ?? 33 D2 41 B8 08 01 00 00 48 8B C8",
+        }),
+
+        // void glaiel::Renderer::init(std::string clipName)
+        ("RendererInit", new[] {
+            "48 89 5C 24 18 48 89 54 24 10 55 56 57 48 81 EC 80 00 00 00 48 8B FA 48 8B D9",
+        }),
+
+        // glaiel::swf::DisplayObject* glaiel::Renderer::FindChild<DisplayObject>(std::string name)
+        ("RendererFindChild", new[] {
+            "48 89 54 24 10 53 56 57 48 83 EC 60 48 8B F2 48 8B D9 48 8B 89 80 00 00 00 48 85 C9 75 ?? 48 8B CA E8 ?? ?? ?? ?? 33 C0 48 83 C4 60 5F 5E 5B C3 48 8B 01 FF 50 18 48 8B 8B 80 00 00 00 48 85 C9 74 ?? 48 8B 01 FF 10 83 F8 01 74 ?? 48 8B 8B 80 00 00 00 48 8B 01 FF 10 83 F8 02 75 ?? 48 8B 9B 80 00 00 00 EB ?? 33 DB 48 8B D6 48 8D 4C 24 20 E8 ?? ?? ?? ?? 48 8B F8 48 89 84 24 80 00 00 00 48 8B D0 48 8D 4C 24 40 E8 ?? ?? ?? ?? 45 33 C0",
+        }),
+
+        // glaiel::swf::DisplayObject* glaiel::swf::DisplayObjectContainer::findChild(std::string name, bool recursive)
+        ("DisplayObjectContainerFindChild", new[] {
+            "48 89 5C 24 08 48 89 54 24 10 55 56 57 41 56 41 57 48 83 EC 60 45 0F B6 F8",
+        }),
+
+        // glaiel::swf::DisplayObject* glaiel::swf::DisplayObjectContainer::findDirectChild(std::string name)
+        ("DisplayObjectContainerFindDirect", new[] {
+            "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 78 4C 8B FA 4C 8B E9",
+        }),
+
+        // void glaiel::swf::DynamicTextBox::setText(std::wstring text, bool keepStyle, bool rebatch)
+        ("DynamicTextBoxSetText", new[] {
+            "48 89 5C 24 08 48 89 74 24 18 48 89 54 24 10 57 48 83 EC 20 45 0F B6 D0",
+        }),
+
+        // void glaiel::swf::DynamicTextBox::SetColor(const Color4f& color)
+        ("DynamicTextBoxSetColor", new[] {
+            "F3 0F 10 15 ?? ?? ?? ?? 4C 8B D9 F3 0F 10 02 F3 0F 10 4A 08",
+        }),
+
+        // void glaiel::swf::MovieClip::gotoAndStop(int frame)
+        ("MovieClipGotoAndStopInt", new[] {
+            "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 80 63 09 FD",
+        }),
+
+        // void glaiel::swf::MovieClip::gotoAndStop(std::string label)
+        ("MovieClipGotoAndStopStr", new[] {
+            "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 48 89 54 24 10 57 48 83 EC 30 48 8B DA 48 8B E9 48 8B B1 D0 00 00 00",
+        }),
+
+        // Vec2D* glaiel::Camera::get_mouse(Vec2D* out)
+        ("CameraGetMouse", new[] {
+            "48 89 5C 24 08 57 48 81 EC B0 00 00 00 48 8B FA",
+        }),
+
+        // void glaiel::Button::EnableButton(bool enabled)
+        ("ButtonEnable", new[] {
+            "83 B9 F0 02 00 00 04 75 ?? F6 DA 1B C0 83 E0 05",
+        }),
+
+        // void std::string::_Tidy_deallocate()
+        ("StdStringDtor", new[] {
+            "40 53 48 83 EC 20 48 8B 51 18 48 8B D9 48 83 FA 0F",
+        }),
+
+        // void std::wstring::_Tidy_deallocate()
+        ("StdWStringDtor", new[] {
+            "40 53 48 83 EC 20 48 8B 51 18 48 8B D9 48 83 FA 07",
+        }),
+
         // ── Direct Passive Attachment (231 KB function -> unique prologue AOB) ──
 
         // glaiel::Passive* glaiel::attach_passive(std::string name, Character* target, int level)
@@ -596,9 +682,235 @@ public static class GameResolver
             "44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 56 57 B8 D8 5D 00 00 E8 ?? ?? ?? ??",
             "44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 56 57 B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0",
         }),
+
+        // ── Determinism, Fixed-Step Update & Turn-Order Clarity Hooks (v1.1 + v1.2) ──
+
+        // glaiel::Brain::DrawAbilityAOE(Brain*, Ability*, ...) — hover/aim AOE preview (shrink-wrapped test rdx, rdx; je epilogue)
+        ("BrainDrawAbilityAOE", new[] {
+            "48 85 D2 0F 84 ?? ?? ?? ?? 48 8B C4 4C 89 48 20 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 56 57",
+        }),
+
+        // glaiel::Director::Update() — top-level Director 60 Hz frame update (sets Director+0x28 = 1/60, +0x30 = 1.0)
+        ("DirectorUpdate", new[] {
+            "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 B8 40 10 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B F1 48 B8 11 11 11 11 11 11",
+            "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B F1 48 B8 11 11 11 11 11 11",
+        }),
+
+        // glaiel::Scene::unlocked_update() — variable-FPS unlocked scene tick
+        ("SceneUnlockedUpdate", new[] {
+            "48 89 5C 24 10 48 89 6C 24 18 57 48 83 EC 20 48 89 74 24 30 48 8B F9 48 89 0D ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 02 00 00 00 E8 ?? ?? ?? ?? 48 8D 9F",
+        }),
+
+        // glaiel::TurnOrderPortrait::update() — turn-order bar portrait tick (vtable slot 10)
+        ("TurnOrderPortraitUpdate", new[] {
+            "40 53 48 83 EC 30 48 8B 41 18 48 8B D9 F2 0F 10 48 10 F2 0F 59 49 30 48 8B 41 28 48 83 C1 78 F2 0F 59 48 28 E8 ?? ?? ?? ?? 83 BB A0 00 00 00 FF",
+        }),
     };
 
     private static readonly Dictionary<string, ResolvedFn> _resolved = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object _typeIdLock = new();
+    private static readonly Dictionary<string, int> _typeIdCache = new(StringComparer.Ordinal);
+    private static nint _gameBase;
+
+    private static readonly (string shortName, string mangled, int v11Default)[] KnownCoreRttiTypes =
+    {
+        ("House",         ".?AVHouse@glaiel@@",         1094),
+        ("MainMenu",      ".?AVMainMenu@glaiel@@",      1243),
+        ("MewDirector",   ".?AVMewDirector@glaiel@@",   1292),
+        ("TacticsObject", ".?AVTacticsObject@glaiel@@", 1990),
+        ("TurnControl",   ".?AVTurnControl@glaiel@@",   2133),
+        ("Passive",       ".?AVPassive@glaiel@@",       1414),
+        ("Status",        ".?AVStatus@glaiel@@",        1838),
+        ("Level",         ".?AVLevel@glaiel@@",         1214),
+        ("PauseMenu",     ".?AVPauseMenu@glaiel@@",     1460),
+        ("Character",     ".?AVCharacter@glaiel@@",     GameOffsets.TYPEID_CHARACTER_V11),
+        ("PlayerBrain",   ".?AVPlayerBrain@glaiel@@",   GameOffsets.TYPEID_PLAYER_BRAIN_V11),
+    };
+
+    // ── Runtime MSVC x64 RTTI Component TypeIDs (build-independent) ──
+
+    public static int TypeIdHouse { get; private set; } = 1094;
+    public static int TypeIdMainMenu { get; private set; } = 1243;
+    public static int TypeIdMewDirector { get; private set; } = 1292;
+    public static int TypeIdTacticsObject { get; private set; } = 1990;
+    public static int TypeIdTurnControl { get; private set; } = 2133;
+    public static int TypeIdPassive { get; private set; } = 1414;
+    public static int TypeIdStatus { get; private set; } = 1838;
+    public static int TypeIdLevel { get; private set; } = 1214;
+    public static int TypeIdPauseMenu { get; private set; } = 1460;
+
+    /// <summary>True when running on Mewgenics v1.2+ (detected via RTTI Component TypeIDs).</summary>
+    public static bool IsV12OrNewer { get; private set; }
+
+    /// <summary>
+    /// True when `SceneCreateMainMenu` resolved to v1.2's 2-arg `Scene::CreateComponent&lt;MainMenu&gt;(Scene*, Entity*)`
+    /// rather than v1.1's 1-arg `Scene::Create&lt;MainMenu&gt;(Scene*)`.
+    /// </summary>
+    public static bool SceneCreateMainMenuTakesEntity { get; private set; }
+
+    /// <summary>
+    /// Resolve any `glaiel::Component` subclass TypeID at runtime via MSVC x64 RTTI
+    /// (`.data` TypeDescriptor -&gt; `.rdata` CompleteObjectLocator -&gt; `vtable[1]` `B8 imm32 C3`),
+    /// caching hits per loaded image and returning `fallback` if unavailable.
+    /// </summary>
+    public static int ResolveComponentTypeId(string rttiMangledName, int fallback)
+    {
+        if (string.IsNullOrEmpty(rttiMangledName)) return fallback;
+        lock (_typeIdLock)
+        {
+            if (_typeIdCache.TryGetValue(rttiMangledName, out int cached)) return cached;
+            if (_gameBase != 0 && Scanner.TryResolveComponentTypeId(_gameBase, rttiMangledName, out int resolved, out _))
+            {
+                _typeIdCache[rttiMangledName] = resolved;
+                return resolved;
+            }
+        }
+        return fallback;
+    }
+
+    /// <summary>
+    /// Resolve a `glaiel::Component` subclass TypeID by short class name (e.g. `"House"`,
+    /// `"PlayerBrain"`, `"TurnControl"`, `"glaiel::Passive"`) or full MSVC RTTI mangled name
+    /// (e.g. `".?AVHouse@glaiel@@"`). Returns `false` if the class does not exist in the binary.
+    /// </summary>
+    public static bool TryGetComponentTypeId(string nameOrRtti, out int typeId, out string normalizedRtti)
+    {
+        typeId = -1;
+        normalizedRtti = "";
+        if (string.IsNullOrWhiteSpace(nameOrRtti)) return false;
+
+        string trimmed = nameOrRtti.Trim();
+        string? altStructRtti = null;
+
+        if (trimmed.StartsWith(".?AV", StringComparison.Ordinal) || trimmed.StartsWith(".?AU", StringComparison.Ordinal))
+        {
+            normalizedRtti = trimmed;
+        }
+        else
+        {
+            string shortName = trimmed.StartsWith("glaiel::", StringComparison.OrdinalIgnoreCase)
+                ? trimmed.Substring("glaiel::".Length)
+                : trimmed;
+
+            bool matchedKnown = false;
+            for (int i = 0; i < KnownCoreRttiTypes.Length; i++)
+            {
+                if (string.Equals(KnownCoreRttiTypes[i].shortName, shortName, StringComparison.OrdinalIgnoreCase))
+                {
+                    normalizedRtti = KnownCoreRttiTypes[i].mangled;
+                    matchedKnown = true;
+                    break;
+                }
+            }
+
+            if (!matchedKnown)
+            {
+                if (shortName.Contains("::", StringComparison.Ordinal))
+                {
+                    string[] parts = shortName.Split(new[] { "::" }, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 0) return false;
+                    Array.Reverse(parts);
+                    string joined = string.Join("@", parts);
+                    normalizedRtti = $".?AV{joined}@glaiel@@";
+                    altStructRtti = $".?AU{joined}@glaiel@@";
+                }
+                else
+                {
+                    normalizedRtti = $".?AV{shortName}@glaiel@@";
+                    altStructRtti = $".?AU{shortName}@glaiel@@";
+                }
+            }
+        }
+
+        lock (_typeIdLock)
+        {
+            if (_typeIdCache.TryGetValue(normalizedRtti, out typeId))
+                return true;
+            if (altStructRtti != null && _typeIdCache.TryGetValue(altStructRtti, out typeId))
+            {
+                normalizedRtti = altStructRtti;
+                return true;
+            }
+
+            if (_gameBase != 0)
+            {
+                if (Scanner.TryResolveComponentTypeId(_gameBase, normalizedRtti, out int resolved, out _))
+                {
+                    _typeIdCache[normalizedRtti] = resolved;
+                    typeId = resolved;
+                    return true;
+                }
+                if (altStructRtti != null && Scanner.TryResolveComponentTypeId(_gameBase, altStructRtti, out int resolvedStruct, out _))
+                {
+                    _typeIdCache[altStructRtti] = resolvedStruct;
+                    normalizedRtti = altStructRtti;
+                    typeId = resolvedStruct;
+                    return true;
+                }
+                return false;
+            }
+
+            // Offline / pre-Resolve fallback for the 11 known baseline Component classes
+            for (int i = 0; i < KnownCoreRttiTypes.Length; i++)
+            {
+                if (string.Equals(KnownCoreRttiTypes[i].mangled, normalizedRtti, StringComparison.Ordinal))
+                {
+                    typeId = KnownCoreRttiTypes[i].v11Default;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Snapshot all cached RTTI Component TypeIDs keyed by short class name (e.g. `"House"` -&gt; `1096`).</summary>
+    public static Dictionary<string, int> GetCachedTypeIdsSnapshot()
+    {
+        var snap = new Dictionary<string, int>(StringComparer.Ordinal);
+        lock (_typeIdLock)
+        {
+            if (_typeIdCache.Count == 0)
+            {
+                for (int i = 0; i < KnownCoreRttiTypes.Length; i++)
+                    snap[KnownCoreRttiTypes[i].shortName] = KnownCoreRttiTypes[i].v11Default;
+                return snap;
+            }
+
+            foreach (var kv in _typeIdCache)
+                snap[MangledToShortName(kv.Key)] = kv.Value;
+        }
+        return snap;
+    }
+
+    private static string MangledToShortName(string mangled)
+    {
+        if (string.IsNullOrEmpty(mangled)) return "";
+        if ((mangled.StartsWith(".?AV", StringComparison.Ordinal) || mangled.StartsWith(".?AU", StringComparison.Ordinal))
+            && mangled.EndsWith("@glaiel@@", StringComparison.Ordinal))
+        {
+            string inner = mangled.Substring(4, mangled.Length - 4 - "@glaiel@@".Length);
+            if (!inner.Contains('@')) return inner;
+            string[] parts = inner.Split('@', StringSplitOptions.RemoveEmptyEntries);
+            Array.Reverse(parts);
+            return string.Join("::", parts);
+        }
+        return mangled;
+    }
+
+    private static int ResolveAndCacheTypeId(string rttiMangledName, int fallback)
+    {
+        lock (_typeIdLock)
+        {
+            if (_gameBase != 0 && Scanner.TryResolveComponentTypeId(_gameBase, rttiMangledName, out int resolved, out _))
+            {
+                _typeIdCache[rttiMangledName] = resolved;
+                return resolved;
+            }
+            _typeIdCache[rttiMangledName] = fallback;
+            return fallback;
+        }
+    }
 
     // Non-duplicating lookup aliases so CoreBridge / MTM_ResolveTarget(name) resolves both canonical keys and C++/community names.
     private static readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase)
@@ -722,6 +1034,21 @@ public static class GameResolver
         ["ButtonManager::generate_buttonnav"] = "ButtonManagerGenerateNav",
         ["std::string::assign"] = "StdStringAssign",
         ["std::wstring::assign"] = "StdWStringAssign",
+        ["Scene::CreateComponent<RenderCore>"] = "SceneCreateRenderCore",
+        ["Scene::CreateComponent<Camera>"] = "SceneCreateCamera",
+        ["Scene::CreateComponent<Renderer>"] = "SceneCreateRendererEmpty",
+        ["Renderer::init"] = "RendererInit",
+        ["Renderer::FindChild"] = "RendererFindChild",
+        ["DisplayObjectContainer::findChild"] = "DisplayObjectContainerFindChild",
+        ["DisplayObjectContainer::findDirectChild"] = "DisplayObjectContainerFindDirect",
+        ["DynamicTextBox::setText"] = "DynamicTextBoxSetText",
+        ["DynamicTextBox::SetColor"] = "DynamicTextBoxSetColor",
+        ["MovieClip::gotoAndStop(int)"] = "MovieClipGotoAndStopInt",
+        ["MovieClip::gotoAndStop(string)"] = "MovieClipGotoAndStopStr",
+        ["Camera::get_mouse"] = "CameraGetMouse",
+        ["Button::EnableButton"] = "ButtonEnable",
+        ["std::string::_Tidy_deallocate"] = "StdStringDtor",
+        ["std::wstring::_Tidy_deallocate"] = "StdWStringDtor",
 
         ["glaiel::attach_passive"] = "AttachPassive",
         ["glaiel::attach_global_passive"] = "AttachGlobalPassive",
@@ -741,6 +1068,11 @@ public static class GameResolver
         ["MapScreen::select_event"] = "MapSelectEvent",
         ["MapScreen::select_boss_level"] = "MapSelectBossLevel",
         ["TacticsGrid::advanced_pathfind"] = "TacticsPathfind",
+
+        ["Brain::DrawAbilityAOE"] = "BrainDrawAbilityAOE",
+        ["Director::Update"] = "DirectorUpdate",
+        ["Scene::unlocked_update"] = "SceneUnlockedUpdate",
+        ["TurnOrderPortrait::update"] = "TurnOrderPortraitUpdate",
     };
 
     public static IReadOnlyDictionary<string, ResolvedFn> Resolved => _resolved;
@@ -886,6 +1218,23 @@ public static class GameResolver
     public static nint StdStringAssign => GetAddr("StdStringAssign");
     public static nint StdWStringAssign => GetAddr("StdWStringAssign");
 
+    // Native Flash/SWF Player UI Engine Primitives
+    public static nint SceneCreateRenderCore => GetAddr("SceneCreateRenderCore");
+    public static nint SceneCreateCamera => GetAddr("SceneCreateCamera");
+    public static nint SceneCreateRendererEmpty => GetAddr("SceneCreateRendererEmpty");
+    public static nint RendererInit => GetAddr("RendererInit");
+    public static nint RendererFindChild => GetAddr("RendererFindChild");
+    public static nint DisplayObjectContainerFindChild => GetAddr("DisplayObjectContainerFindChild");
+    public static nint DisplayObjectContainerFindDirect => GetAddr("DisplayObjectContainerFindDirect");
+    public static nint DynamicTextBoxSetText => GetAddr("DynamicTextBoxSetText");
+    public static nint DynamicTextBoxSetColor => GetAddr("DynamicTextBoxSetColor");
+    public static nint MovieClipGotoAndStopInt => GetAddr("MovieClipGotoAndStopInt");
+    public static nint MovieClipGotoAndStopStr => GetAddr("MovieClipGotoAndStopStr");
+    public static nint CameraGetMouse => GetAddr("CameraGetMouse");
+    public static nint ButtonEnable => GetAddr("ButtonEnable");
+    public static nint StdStringDtor => GetAddr("StdStringDtor");
+    public static nint StdWStringDtor => GetAddr("StdWStringDtor");
+
     // Lua SDK Targets (v0.11.0)
     public static nint AttachPassive => GetAddr("AttachPassive");
     public static nint AttachGlobalPassive => GetAddr("AttachGlobalPassive");
@@ -906,12 +1255,42 @@ public static class GameResolver
     public static nint MapSelectBossLevel => GetAddr("MapSelectBossLevel");
     public static nint TacticsPathfind => GetAddr("TacticsPathfind");
 
+    // Determinism, Fixed-Step Update & Turn-Order Clarity Hooks
+    public static nint BrainDrawAbilityAOE => GetAddr("BrainDrawAbilityAOE");
+    public static nint DirectorUpdate => GetAddr("DirectorUpdate");
+    public static nint SceneUnlockedUpdate => GetAddr("SceneUnlockedUpdate");
+    public static nint TurnOrderPortraitUpdate => GetAddr("TurnOrderPortraitUpdate");
+
     /// <summary>Resolve the whole catalog against the loaded module and log a table.</summary>
     public static void Resolve(nint gameBase)
     {
+        _gameBase = gameBase;
         _resolved.Clear();
+        lock (_typeIdLock) _typeIdCache.Clear();
+        SceneCreateMainMenuTakesEntity = false;
+
         ModTheMewCore.Log("");
-        ModTheMewCore.Log("=== GameResolver: resolving combat/VS functions (anchors + multi-ver signatures) ===");
+        ModTheMewCore.Log("=== GameResolver: resolving RTTI TypeIDs & functions (anchors + multi-ver signatures) ===");
+
+        // Resolve build-independent Component TypeIDs via MSVC x64 RTTI first.
+        TypeIdHouse         = ResolveAndCacheTypeId(".?AVHouse@glaiel@@", 1094);
+        TypeIdMainMenu      = ResolveAndCacheTypeId(".?AVMainMenu@glaiel@@", 1243);
+        TypeIdMewDirector   = ResolveAndCacheTypeId(".?AVMewDirector@glaiel@@", 1292);
+        TypeIdTacticsObject = ResolveAndCacheTypeId(".?AVTacticsObject@glaiel@@", 1990);
+        TypeIdTurnControl   = ResolveAndCacheTypeId(".?AVTurnControl@glaiel@@", 2133);
+        TypeIdPassive       = ResolveAndCacheTypeId(".?AVPassive@glaiel@@", 1414);
+        TypeIdStatus        = ResolveAndCacheTypeId(".?AVStatus@glaiel@@", 1838);
+        TypeIdLevel         = ResolveAndCacheTypeId(".?AVLevel@glaiel@@", 1214);
+        TypeIdPauseMenu     = ResolveAndCacheTypeId(".?AVPauseMenu@glaiel@@", 1460);
+        int tidCharacter    = ResolveAndCacheTypeId(".?AVCharacter@glaiel@@", GameOffsets.TYPEID_CHARACTER_V11);
+        int tidPlayerBrain  = ResolveAndCacheTypeId(".?AVPlayerBrain@glaiel@@", GameOffsets.TYPEID_PLAYER_BRAIN_V11);
+        IsV12OrNewer        = TypeIdMewDirector >= 1295 || TypeIdHouse >= 1096;
+
+        ModTheMewCore.Log(
+            $"  [RTTI] House={TypeIdHouse} MainMenu={TypeIdMainMenu} MewDirector={TypeIdMewDirector} " +
+            $"TacticsObject={TypeIdTacticsObject} TurnControl={TypeIdTurnControl} Passive={TypeIdPassive} " +
+            $"Status={TypeIdStatus} Level={TypeIdLevel} PauseMenu={TypeIdPauseMenu} " +
+            $"Character={tidCharacter} PlayerBrain={tidPlayerBrain} (v1.2+={IsV12OrNewer})");
 
         int ok = 0;
         int total = AnchorCatalog.Length + SignatureCatalog.Length;
@@ -927,17 +1306,59 @@ public static class GameResolver
             nint addr = 0;
             string usedSig = sigs.Length > 0 ? sigs[0] : "";
             string detail = "no signatures";
+            int matchedIdx = -1;
             for (int i = 0; i < sigs.Length; i++)
             {
                 addr = Scanner.ResolveBySignature(gameBase, sigs[i], out detail);
                 if (addr != 0)
                 {
                     usedSig = sigs[i];
+                    matchedIdx = i;
                     if (i > 0) detail += $" [fallback #{i}]";
                     break;
                 }
             }
+
+            // Runtime self-healing backstop for FindMewDirectorAnywhere using RTTI TypeIdMewDirector (v1.3+ resilience).
+            if (addr == 0 && key == "FindMewDirectorAnywhere" && TypeIdMewDirector > 0)
+            {
+                int tid = TypeIdMewDirector;
+                string dynSig =
+                    "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 69 18 33 F6 " +
+                    "48 8B 45 08 48 8B 10 48 8B 42 08 48 2B 02 48 C1 F8 03 48 85 C0 74 ?? 33 FF " +
+                    "0F 1F 40 00 66 0F 1F 84 00 00 00 00 00 48 8B 02 48 8B 1C 07 80 BB DB 04 00 00 00 75 ?? " +
+                    $"BA {tid & 0xFF:X2} {(tid >> 8) & 0xFF:X2} {(tid >> 16) & 0xFF:X2} {(tid >> 24) & 0xFF:X2}";
+                addr = Scanner.ResolveBySignature(gameBase, dynSig, out string dynDetail);
+                if (addr != 0)
+                {
+                    usedSig = dynSig;
+                    detail = $"{dynDetail} [RTTI TypeID={tid}]";
+                }
+            }
+
+            if (key == "SceneCreateMainMenu" && addr != 0)
+                SceneCreateMainMenuTakesEntity = matchedIdx > 0;
+
             ok += Record(gameBase, key, "signature", usedSig, addr, detail);
+        }
+
+        // Runtime self-healing backstop for SceneCreateMainMenu via unique caller of MainMenuInit (v1.3+ resilience).
+        if (GetAddr("SceneCreateMainMenu") == 0 && MainMenuInit != 0)
+        {
+            var textSec = Scanner.FindSection(gameBase, ".text");
+            if (textSec != null)
+            {
+                var calls = Scanner.FindCallsTo(textSec.Value.Address, textSec.Value.Size, MainMenuInit);
+                if (calls.Count == 1)
+                {
+                    nint callerStart = Scanner.FindFunctionStart(calls[0]);
+                    if (callerStart != 0 && Hooker.LooksLikeFunctionStart(callerStart))
+                    {
+                        SceneCreateMainMenuTakesEntity = IsV12OrNewer;
+                        ok += Record(gameBase, "SceneCreateMainMenu", "signature", "caller(MainMenuInit)", callerStart, "unique caller of MainMenuInit");
+                    }
+                }
+            }
         }
 
         ModTheMewCore.Log($"=== GameResolver: {ok}/{total} validated ===");

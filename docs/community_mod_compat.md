@@ -1,11 +1,16 @@
 # ModTheMew Community Mod Compatibility Matrix
 
-Verified live inside Steam public **Mewgenics `v1.1.21239`** (buildid `25143593`) on **2026-12-28** using **ModTheMew v0.10.0** + **Mewjector v3.0** (`MewtatorManifest` for external DLL mods, `-modpaths` for external `.gon`/`.swf`/audio packs).
+ModTheMew `v0.11.0` ships a single Windows x64 build supporting both **Mewgenics `v1.1.21239`** and **Mewgenics `v1.2` beta ("Butch Jobs")** via self-healing symbol resolution, runtime MSVC RTTI Component TypeIDs, dual struct offsets, and `modinfo.gon` (`requires_version [1.0 1.1 1.2]`) for native `-loaddlls` launches.
+
+!!! note "Third-party DLL mods on Mewgenics `v1.2` beta"
+    Pure `.gon`/`.swf`/audio mods and ModTheMew Lua mods work across `v1.1` and `v1.2` beta seamlessly. External native DLL mods that hardcode `v1.1` function RVAs, struct offsets, or Component TypeIDs require updated builds from their respective authors before running on `v1.2` beta.
+
+The community mod compatibility matrix below was verified live inside Steam public **Mewgenics `v1.1.21239`** (buildid `25143593`) on **2026-12-28** using **ModTheMew v0.10.0** + **Mewjector v3.0** (`MewtatorManifest` for external DLL mods, `-modpaths` for external `.gon`/`.swf`/audio packs; multiplayer tests used the companion **`ModTheMew-MP`** suite).
 
 Every **PASS** entry below was verified end-to-end inside live `Mewgenics.exe` with:
 - Zero native error dialogs, zero fatal VEH exceptions, zero Lua errors.
 - All core combat, campaign, and UI EventBus hooks active.
-- Live `SpawnDatabase` scan (`14` vanilla classes, `3,099+` abilities).
+- Live `SpawnDatabase` scan (`14` vanilla classes, `3,099+` abilities on `v1.1.21239`; `14` vanilla classes and `3,121` abilities on `v1.2` beta).
 - Full multiplayer flow: 2v2 symmetric VS Arena (`four_pillars`), `BoardSync` desync recovery, portable turn advance, WebSocket Relay (`VS_HELLO` + binary cat transfer), `409 CONTENT_MISMATCH` pool isolation (when custom classes are loaded), Prestige Gauntlet vanilla-pool protection, and clean save-isolated return to `MainMenu` / `House`.
 
 ---

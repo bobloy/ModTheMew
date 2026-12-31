@@ -213,8 +213,8 @@ public static unsafe class UiAutomation
     /// </summary>
     public static void OnButtonUpdate(nint buttonPtr)
     {
-        if (buttonPtr != 0 && !InGameMenu.HasDirector)
-            InGameMenu.TryCaptureDirectorFromComponent(buttonPtr);
+        if (buttonPtr != 0 && !CoreThread.HasDirector)
+            CoreThread.TryCaptureDirectorFromComponent(buttonPtr);
         ModTheMewCore.OnGameThreadTick();
         if (buttonPtr == 0) return;
 

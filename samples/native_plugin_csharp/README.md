@@ -1,6 +1,6 @@
 # ModTheMew NativeAOT C# Plugin Sample (`SamplePluginCSharp.dll`)
 
-This sample shows how third-party C# mod authors can compile a standalone, zero-dependency **.NET 8 NativeAOT** plugin targeting ModTheMew's public C-ABI v2 (`include/modthemew_api.h`) with **no Mewjector V4 runtime**, **no bundled MinHook**, and **no hardcoded RVAs**.
+This sample shows how third-party C# mod authors can compile a standalone, zero-dependency **.NET 8 NativeAOT** plugin targeting ModTheMew's public C-ABI v3 (`include/modthemew_api.h`) with **no Mewjector V4 runtime**, **no bundled MinHook**, and **no hardcoded RVAs**.
 
 ## What This Sample Demonstrates
 
@@ -23,7 +23,7 @@ This publishes `samples\native_plugin_csharp\SamplePluginCSharp.dll` with zero w
 ## Installing
 
 1. Copy `SamplePluginCSharp.dll` into `<Mewgenics>\mods\plugins\SamplePluginCSharp.dll`.
-2. Launch Mewgenics (via Mewjector v3.5+, Mewtator v1.1+, or Mewgenics v1.2 `-loaddll`).
+2. Launch Mewgenics (via Mewjector v3.5+, Mewtator v1.1+, or Mewgenics v1.2 `-loaddlls`).
 3. Press `F8` in-game to open the ModTheMew Lua Console and run:
 
 ```lua

@@ -46,7 +46,11 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
         api_doc_paths = sorted(
             glob.glob(os.path.join(REPO_ROOT, "docs", "api", "*.md"))
         )
-        self.assertGreaterEqual(len(api_doc_paths), 8, "Expected generated docs/api/*.md reference pages")
+        self.assertEqual(len(api_doc_paths), 8, f"Expected 8 lean core docs/api/*.md pages, got {api_doc_paths}")
+        self.assertFalse(
+            os.path.exists(os.path.join(REPO_ROOT, "docs", "api", "multiplayer.md")),
+            "Migrated docs/api/multiplayer.md must not exist in lean ModTheMew",
+        )
         doc_text = "\n".join(
             open(p, "r", encoding="utf-8").read() for p in api_doc_paths
         )
@@ -55,7 +59,7 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
             mew_lua = f.read()
 
         documented_ns = extract_documented_mew_namespaces(doc_text)
-        # Non-vacuous check: docs/api/*.md documents hooks, api, mods, cats, combat, rng, sync, net, ui, resolver, etc.
+        # Non-vacuous check: docs/api/*.md documents core namespaces (hooks, api, mods, cats, combat, ui, resolver, etc.)
         self.assertGreaterEqual(
             len(documented_ns),
             10,
@@ -75,7 +79,15 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
             f"docs/lua_types/mew.lua is missing documented mew.* namespaces: {missing_ns}",
         )
 
-        # Verify required v0.5.0 members across mew.*, nested sub-APIs (mew.net.p2p, mew.ui.mewui), and mod.*
+        # Migrated MP namespaces must NOT remain on MewRoot in lean core
+        leaked_mp_ns = sorted(declared_mew_fields & {"vs", "net", "arena", "sync", "lobby", "rng", "menu"})
+        self.assertEqual(
+            leaked_mp_ns,
+            [],
+            f"Migrated MP namespaces still declared on MewRoot in docs/lua_types/mew.lua: {leaked_mp_ns}",
+        )
+
+        # Verify required core framework members across mew.*, mew.ui.mewui, and mod.*
         required_patterns = [
             r"---@field\s+version\s+string",
             r"---@field\s+json\s+MewJsonApi",
@@ -97,16 +109,6 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
             r"function\s+MewHooksApi\.nativeCount\s*\(",
             r"function\s+MewCombatApi\.inspect\s*\(",
             r"function\s+MewCombatApi\.spawnRetiredCat\s*\(",
-            r"function\s+MewVsApi\.startMatch\s*\(",
-            r"function\s+MewVsApi\.clearArena\s*\(",
-            r"function\s+MewVsApi\.isFrozen\s*\(",
-            r"function\s+MewVsApi\.isClearedIdle\s*\(",
-            r"function\s+MewVsApi\.setHumanP2\s*\(",
-            r"function\s+MewVsApi\.setTournamentAi\s*\(",
-            r"function\s+MewMenuApi\.openVsArena\s*\(",
-            r"function\s+MewMenuApi\.leaveVsArena\s*\(",
-            r"function\s+MewMenuApi\.state\s*\(",
-            r"---@field\s+houseButtonInjected\s+boolean",
             r"function\s+MewLiveCatsApi\.applyPrestigeBoost\s*\(",
             r"function\s+MewLiveCatsApi\.clearInjuryStat\s*\(",
             r"function\s+MewGonApi\.append\s*\(",
@@ -114,42 +116,11 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
             r"function\s+MewGonApi\.get\s*\(",
             r"function\s+MewAssetsApi\.appendSwf\s*\(",
             r"function\s+MewCatsApi\.retired\s*\(",
-            r"function\s+MewRngApi\.hash\s*\(",
-            r"function\s+MewSyncApi\.boardHash\s*\(",
-            r"function\s+MewSyncApi\.encodeAction\s*\(",
-            r"function\s+MewSyncApi\.decodeAction\s*\(",
-            r"function\s+MewNetApi\.host\s*\(",
-            r"function\s+MewNetApi\.sendCatBlob\s*\(",
-            r"---@field\s+p2p\s+MewSteamP2pApi",
-            r"function\s+MewSteamP2pApi\.createLobby\s*\(",
-            r"---@field\s+matchmaker\s+MewMatchmakerApi",
-            r"function\s+MewMatchmakerApi\.quickMatch\s*\(",
-            r"function\s+MewMatchmakerApi\.createRoom\s*\(",
-            r"function\s+MewMatchmakerApi\.joinRoom\s*\(",
-            r"function\s+MewMatchmakerApi\.spectateRoom\s*\(",
-            r"function\s+MewMatchmakerApi\.leaveRoom\s*\(",
-            r"function\s+MewMatchmakerApi\.isSpectator\s*\(",
-            r"function\s+MewMatchmakerApi\.spectatorCount\s*\(",
-            r"---@field\s+raids\s+MewRaidsApi",
-            r"function\s+MewRaidsApi\.create\s*\(",
-            r"function\s+MewRaidsApi\.reportDamage\s*\(",
-            r"---@field\s+tournaments\s+MewTournamentsApi",
-            r"function\s+MewTournamentsApi\.create\s*\(",
-            r"function\s+MewTournamentsApi\.openMatchRoom\s*\(",
-            r"function\s+MewTournamentsApi\.reportResult\s*\(",
-            r"---@field\s+gauntlet\s+MewGauntletApi",
-            r"function\s+MewGauntletApi\.uploadDefender\s*\(",
-            r"function\s+MewGauntletApi\.startRun\s*\(",
-            r"function\s+MewGauntletApi\.reportStage\s*\(",
             r"function\s+MewSharedApiRegistry\.register\s*\(",
             r"function\s+MewUiApi\.clickButton\s*\(",
             r"function\s+MewUiApi\.scriptToggle\s*\(",
             r"function\s+MewUiApi\.scriptShow\s*\(",
             r"function\s+MewUiApi\.scriptHide\s*\(",
-            r"function\s+MewUiApi\.lobbyToggle\s*\(",
-            r"function\s+MewUiApi\.lobbyVisible\s*\(",
-            r"function\s+MewUiApi\.lobbySetBanner\s*\(",
-            r"function\s+MewUiApi\.lobbySetRoomCode\s*\(",
             r"---@field\s+mewui\s+MewFlashUiBridgeApi",
             r"function\s+MewFlashUiBridgeApi\.setText\s*\(",
             r"---@field\s+id\s+string",
@@ -184,27 +155,160 @@ class TestLuaTypesAndPackagedMods(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unclosed Lua 'function' block"):
             validate_emmylua_meta_file("---@meta\nfunction broken()\n  local x = 1\n")
 
-    def test_all_packaged_lua_scripts_and_tournament_arena_contract(self) -> None:
+    def test_all_packaged_lua_scripts_and_core_framework_contracts(self) -> None:
         lua_files = sorted(
             glob.glob(os.path.join(REPO_ROOT, "mod", "lua_mods", "**", "*.lua"), recursive=True)
         )
-        self.assertGreaterEqual(len(lua_files), 12)
+        self.assertEqual(len(lua_files), 4, f"Expected 4 core Lua files under mod/lua_mods/, found {lua_files}")
         for path in lua_files:
             with open(path, "r", encoding="utf-8") as f:
                 src = f.read()
             validate_lua_syntax_balance(src, label=os.path.relpath(path, REPO_ROOT))
 
-        arena_path = os.path.join(REPO_ROOT, "mod", "lua_mods", "tournament_arena", "init.lua")
-        self.assertTrue(os.path.isfile(arena_path))
-        with open(arena_path, "r", encoding="utf-8") as f:
-            arena_src = f.read()
+        for mod_id in ("combat_logger", "custom_class_chronomancer", "difficulty_rework_demo"):
+            init_path = os.path.join(REPO_ROOT, "mod", "lua_mods", mod_id, "init.lua")
+            self.assertTrue(os.path.isfile(init_path), f"Missing retained framework Lua mod: {init_path}")
 
-        self.assertIn('mew.api.get("vs_roster")', arena_src)
-        self.assertIn('mew.api.register("tournament_arena"', arena_src)
-        for fn_name in ("createBracket", "draftTeams", "create1v1Draft", "startMatch", "checkWinner", "recordResult"):
-            self.assertRegex(arena_src, rf"function\s+api\.{fn_name}\s*\(")
-        # Verify outside-combat staging fallback is present
-        self.assertIn("Outside active combat", arena_src)
+        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "mod", "lua_mods", "verify_live.lua")))
+
+    def test_lua_sdk_selftest_mod_syntax_and_full_api_coverage(self) -> None:
+        selftest_dir = os.path.join(REPO_ROOT, "tests", "lua_sdk_selftest")
+        manifest_path = os.path.join(selftest_dir, "mod.json")
+        self.assertTrue(os.path.isfile(manifest_path), f"Missing {manifest_path}")
+
+        lua_files = sorted(glob.glob(os.path.join(selftest_dir, "**", "*.lua"), recursive=True))
+        self.assertGreaterEqual(len(lua_files), 5, f"Expected >= 5 lua_sdk_selftest files, got {lua_files}")
+
+        combined_lua = ""
+        for lf in lua_files:
+            src = open(lf, "r", encoding="utf-8").read()
+            validate_lua_syntax_balance(src, label=os.path.relpath(lf, REPO_ROOT))
+            combined_lua += "\n" + src
+
+        # Extract every public non-underscore member bound on `mew` and its sub-tables in src/LuaEngine.cs
+        engine_src = open(os.path.join(REPO_ROOT, "src", "LuaEngine.cs"), "r", encoding="utf-8").read()
+        var_to_path = {"mew": "mew"}
+        for k, v in re.findall(r'\bmew\["([^"]+)"\]\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*;', engine_src):
+            if v not in ("gameBase", "gameSize") and not v.startswith("("):
+                var_to_path[v] = f"mew.{k}"
+        for _ in range(3):
+            for var, path in list(var_to_path.items()):
+                for k, v in re.findall(rf'\b{re.escape(var)}\["([^"]+)"\]\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*;', engine_src):
+                    if v not in var_to_path and f"var {v} = new Table" in engine_src:
+                        var_to_path[v] = f"{path}.{k}"
+
+        expected_members: list[str] = []
+        for var, path in sorted(var_to_path.items(), key=lambda kv: kv[1]):
+            for m in re.finditer(rf'\b{re.escape(var)}\["([^"]+)"\]\s*=', engine_src):
+                key = m.group(1)
+                if key.startswith("_"):
+                    continue
+                if f"{path}.{key}" in var_to_path.values():
+                    continue
+                expected_members.append(f"{path}.{key}")
+
+        self.assertGreaterEqual(len(expected_members), 340, f"Expected >= 340 Lua API members, found {len(expected_members)}")
+
+        missing_from_selftest = []
+        for full_name in expected_members:
+            member = full_name.rsplit(".", 1)[-1]
+            if f'"{member}"' not in combined_lua and f".{member}" not in combined_lua:
+                missing_from_selftest.append(full_name)
+
+        self.assertEqual(
+            missing_from_selftest,
+            [],
+            f"tests/lua_sdk_selftest is missing coverage for LuaEngine.cs API(s): {missing_from_selftest}",
+        )
+
+    def test_lua_engine_to_mew_lua_full_api_parity_and_polish_bindings(self) -> None:
+        engine_src = open(os.path.join(REPO_ROOT, "src", "LuaEngine.cs"), "r", encoding="utf-8").read()
+        mew_lua = open(os.path.join(REPO_ROOT, "docs", "lua_types", "mew.lua"), "r", encoding="utf-8").read()
+        sdk_src = open(os.path.join(REPO_ROOT, "src", "ModSdkExtensions.cs"), "r", encoding="utf-8").read()
+
+        # 1. Zero stale inventory TODO in LuaEngine.cs; mew.game.inventory wired to BuildInventoryStateTable
+        self.assertNotIn("TODO: implement inventory reading", engine_src)
+        self.assertIn('game["inventory"]', engine_src)
+        self.assertIn('t["butchStorageCount"]', engine_src)
+        self.assertIn('t["isV12"]', engine_src)
+        self.assertIn('"butchstorage" or "butch_storage"', sdk_src)
+
+        # 2. Extract every public non-underscore member bound in src/LuaEngine.cs
+        var_to_path = {"mew": "mew"}
+        for k, v in re.findall(r'\bmew\["([^"]+)"\]\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*;', engine_src):
+            if v not in ("gameBase", "gameSize") and not v.startswith("("):
+                var_to_path[v] = f"mew.{k}"
+        for _ in range(3):
+            for var, path in list(var_to_path.items()):
+                for k, v in re.findall(rf'\b{re.escape(var)}\["([^"]+)"\]\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*;', engine_src):
+                    if v not in var_to_path and f"var {v} = new Table" in engine_src:
+                        var_to_path[v] = f"{path}.{k}"
+
+        cs_members: list[tuple[str, str]] = []
+        for var, path in sorted(var_to_path.items(), key=lambda kv: kv[1]):
+            for m in re.finditer(rf'\b{re.escape(var)}\["([^"]+)"\]\s*=', engine_src):
+                key = m.group(1)
+                if key.startswith("_"):
+                    continue
+                if f"{path}.{key}" in var_to_path.values():
+                    continue
+                cs_members.append((path, key))
+
+        self.assertGreaterEqual(len(cs_members), 355, f"Expected >= 355 LuaEngine.cs API members, found {len(cs_members)}")
+
+        # 3. Parse @class/@field/function annotations in docs/lua_types/mew.lua and verify 100% coverage
+        lua_classes: dict[str, set[tuple[str, str]]] = {}
+        cur_cls: str | None = None
+        for line in mew_lua.splitlines():
+            mc = re.match(r"^---@class\s+([A-Za-z_][A-Za-z0-9_]*)", line)
+            if mc:
+                cur_cls = mc.group(1)
+                lua_classes.setdefault(cur_cls, set())
+                continue
+            mf = re.match(r"^---@field\s+([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)", line)
+            if mf and cur_cls:
+                lua_classes[cur_cls].add((mf.group(1), mf.group(2)))
+            mfn = re.match(r"^function\s+([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+            if mfn:
+                lua_classes.setdefault(mfn.group(1), set()).add((mfn.group(2), "fn"))
+
+        for fn in re.findall(r"^function\s+mew\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", mew_lua, re.MULTILINE):
+            lua_classes.setdefault("MewRoot", set()).add((fn, "fn"))
+
+        path_to_cls: dict[str, str] = {"mew": "MewRoot"}
+        for _ in range(3):
+            for p, cls in list(path_to_cls.items()):
+                for fname, ftype in lua_classes.get(cls, set()):
+                    if ftype in lua_classes:
+                        path_to_cls[f"{p}.{fname}"] = ftype
+
+        missing_stubs: list[str] = []
+        for path, key in cs_members:
+            cls = path_to_cls.get(path)
+            if not cls:
+                missing_stubs.append(f"{path}.{key} (unmapped namespace)")
+            else:
+                names = {n for n, _ in lua_classes.get(cls, set())}
+                if key not in names:
+                    missing_stubs.append(f"{path}.{key} (missing on {cls})")
+
+        self.assertEqual(
+            missing_stubs,
+            [],
+            f"docs/lua_types/mew.lua missing LuaEngine.cs API stub(s): {missing_stubs}",
+        )
+
+        # 4. Explicit checks for v1.2 RTTI/inventory polish stubs
+        for pat in (
+            r"---@class\s+MewResolverTypeIds",
+            r"function\s+MewResolverApi\.isV12\s*\(",
+            r"function\s+MewResolverApi\.typeId\s*\(",
+            r"function\s+MewResolverApi\.typeIds\s*\(",
+            r"function\s+MewGameApi\.inventory\s*\(",
+            r"---@field\s+butchStorageCount\s+integer",
+            r"---@field\s+isV12\s+boolean",
+        ):
+            self.assertRegex(mew_lua, pat, f"docs/lua_types/mew.lua missing {pat}")
 
 
 if __name__ == "__main__":

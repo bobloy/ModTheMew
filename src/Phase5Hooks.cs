@@ -39,17 +39,15 @@ public static unsafe class Phase5Hooks
     public const byte DMG_F2_PREVIEW  = 0x01;
     public const byte DMG_F2_NONLETHAL = 0x02;
 
-    // ── Verified Meta / Campaign struct offsets ──────────────────────
-    private const int LEVEL_WON             = 0x1A8;
-    private const int LEVEL_LOST            = 0x1AA;
-    private const int LEVEL_FILENAME        = 0x1B0;
+    // ── Verified Meta / Campaign struct offsets (v1.1 + v1.2) ────────
+    // Versioned offsets in `GameOffsets`:
+    //   LevelWon (0x1A8 v1.1 -> 0x1B8 v1.2), LevelLost (0x1AA -> 0x1BA), LevelFilename (0x1B0 -> 0x1C0)
+    //   MapNodeIndex (0x110 v1.1 -> 0x130 v1.2), MapNodeType (0x138 -> 0x158)
     private const int HOUSE_PASSING_DAY     = 0x0B0;
     private const int BUTCHBOX_SLOT_COUNT   = 0x0FC;
     private const int MAPSCREEN_FILENAME    = 0x058;
     private const int MAPNODE_GROUP         = 0x010;
     private const int MAPNODE_NAME          = 0x030;
-    private const int MAPNODE_INDEX         = 0x110;
-    private const int MAPNODE_TYPE          = 0x138;
     private const int SHOP_IS_HOUSE         = 0x07B;
     private const int SHOPITEM_TYPE         = 0x000;
     private const int SHOPITEM_INDEX        = 0x004;
@@ -76,18 +74,28 @@ public static unsafe class Phase5Hooks
     private static nint _characterPopCorpseOrig;
     private static nint _onSpawnCharacterOrig;
     private static nint _fightEndOrig;
+    private static nint _characterOnBattleEndOrig;
+    private static nint _levelWaveClearedOrig;
+    private static nint _levelCatsDeadOrig;
 
     private static nint _housePassDayOrig;
+    private static nint _houseSaveOrig;
+    private static nint _houseLoadOrig;
     private static nint _adventurePlaceCatOrig;
+    private static nint _adventureRemoveCatOrig;
     private static nint _adventureDepartOrig;
     private static nint _mapEnterNodeOrig;
     private static nint _shopBuyItemOrig;
     private static nint _levelUpSelectOptionOrig;
     private static nint _worldEventDoResultOrig;
+    private static nint _saveOpenOrCreateOrig;
     private static nint _saveEndSaveOrig;
     private static nint _directorAddSceneOrig;
+    private static nint _combatMenuShowOrig;
+    private static nint _combatMenuHideOrig;
+    private static nint _yesNoPromptOpenOrig;
 
-    // ── Diagnostics & Native C# Observers (for VsArena) ─────
+    // ── Diagnostics & Native C# Observers ────────────────────────────
     private static bool _installed;
     private static readonly List<string> _installedNames = new();
 
@@ -144,14 +152,32 @@ public static unsafe class Phase5Hooks
         TryInstall("LevelGameEndingCleanup", GameResolver.LevelGameEndingCleanup,
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&FightEndDetour,
             out _fightEndOrig);
+        TryInstall("CharacterOnBattleEnd", GameResolver.CharacterOnBattleEnd,
+            (nint)(delegate* unmanaged[Cdecl]<nint, byte, void>)&CharacterOnBattleEndDetour,
+            out _characterOnBattleEndOrig);
+        TryInstall("LevelWaveCleared", GameResolver.LevelWaveCleared,
+            (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&LevelWaveClearedDetour,
+            out _levelWaveClearedOrig);
+        TryInstall("LevelCatsDead", GameResolver.LevelCatsDead,
+            (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&LevelCatsDeadDetour,
+            out _levelCatsDeadOrig);
 
-        // Meta / Campaign hooks (HousePassDay & ShopBuyItem contain short branches / RIP-rel in <14B -> strict MinHook)
+        // Meta / Campaign hooks (HousePassDay, ShopBuyItem, AdventureBoxTryRemoveCat have short branches/RIP-rel in <14B -> strict MinHook)
         TryInstall("HousePassDay", GameResolver.HousePassDay,
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&HousePassDayDetour,
             out _housePassDayOrig, chainSafe: false);
+        TryInstall("HouseSave", GameResolver.HouseSave,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&HouseSaveDetour,
+            out _houseSaveOrig);
+        TryInstall("HouseLoad", GameResolver.HouseLoad,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&HouseLoadDetour,
+            out _houseLoadOrig);
         TryInstall("AdventureBoxTryPlaceCat", GameResolver.AdventureBoxTryPlaceCat,
             (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&AdventurePlaceCatDetour,
             out _adventurePlaceCatOrig);
+        TryInstall("AdventureBoxTryRemoveCat", GameResolver.AdventureBoxTryRemoveCat,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&AdventureRemoveCatDetour,
+            out _adventureRemoveCatOrig, chainSafe: false);
         TryInstall("AdventureBoxDepart", GameResolver.AdventureBoxDepart,
             (nint)(delegate* unmanaged[Cdecl]<nint, byte>)&AdventureDepartDetour,
             out _adventureDepartOrig);
@@ -167,18 +193,30 @@ public static unsafe class Phase5Hooks
         TryInstall("WorldEventDoResult", GameResolver.WorldEventDoResult,
             (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&WorldEventDoResultDetour,
             out _worldEventDoResultOrig);
+        TryInstall("SaveOpenOrCreate", GameResolver.SaveOpenOrCreate,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&SaveOpenOrCreateDetour,
+            out _saveOpenOrCreateOrig);
         TryInstall("SaveEndSave", GameResolver.SaveEndSave,
             (nint)(delegate* unmanaged[Cdecl]<nint, void>)&SaveEndSaveDetour,
             out _saveEndSaveOrig);
         TryInstall("DirectorAddScene", GameResolver.DirectorAddScene,
             (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&DirectorAddSceneDetour,
             out _directorAddSceneOrig);
+        TryInstall("CombatMenuShow", GameResolver.CombatMenuShow,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&CombatMenuShowDetour,
+            out _combatMenuShowOrig);
+        TryInstall("CombatMenuHide", GameResolver.CombatMenuHide,
+            (nint)(delegate* unmanaged[Cdecl]<nint, void>)&CombatMenuHideDetour,
+            out _combatMenuHideOrig);
+        TryInstall("YesNoPromptOpen", GameResolver.YesNoPromptOpen,
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, void>)&YesNoPromptOpenDetour,
+            out _yesNoPromptOpenOrig);
 
-        ModTheMewCore.Log($"=== Phase5Hooks: {_installedNames.Count}/16 installed ===");
+        ModTheMewCore.Log($"=== Phase5Hooks: {_installedNames.Count}/26 installed ===");
     }
 
     public static string GetHookSummary()
-        => $"installed={_installedNames.Count}/16 dmg={_damageCount} status+={_applyStatusCount} status-={_removeStatusCount} " +
+        => $"installed={_installedNames.Count}/26 dmg={_damageCount} status+={_applyStatusCount} status-={_removeStatusCount} " +
            $"die={_dieCount} pop={_corpsePopCount} spawn={_spawnCharCount} end={_fightEndCount} meta={_metaEventCount} canceled={_canceledCount}";
 
     public static (int installed, int damage, int applyStatus, int removeStatus, int die, int corpsePop, int spawn, int fightEnd, int meta, int canceled) GetCounts()
@@ -195,9 +233,10 @@ public static unsafe class Phase5Hooks
         try
         {
             string backend = "MinHook";
-            original = chainSafe
-                ? Hooker.HookPreferChain(targetAddr, ModTheMewCore.GameBase, detour, 50, out backend)
-                : Hooker.Hook(targetAddr, detour);
+            if (chainSafe)
+                Hooker.HookPreferChain(targetAddr, ModTheMewCore.GameBase, detour, 50, out original, out backend);
+            else
+                Hooker.Hook(targetAddr, detour, out original);
             _installedNames.Add(key);
             int rva = GameResolver.GetRva(key);
             ModTheMewCore.Log($"  [P5] {key,-30} hooked @ RVA 0x{rva:X} ({backend})");
@@ -224,8 +263,8 @@ public static unsafe class Phase5Hooks
         if ((hasPrimary || hasAlias || hasDerived) && dmgPtr != 0 && ModTheMewCore.IsReadablePub(dmgPtr, DMG_MIN_READ))
         {
             nint srcTobj = *(nint*)(dmgPtr + DMG_SOURCE_TOBJ);
-            nint srcChar = (srcTobj != 0 && ModTheMewCore.IsReadablePub(srcTobj + SyncEngine.TOBJ_OWNER, 8))
-                ? *(nint*)(srcTobj + SyncEngine.TOBJ_OWNER)
+            nint srcChar = (srcTobj != 0 && ModTheMewCore.IsReadablePub(srcTobj + CoreCombatUtil.TOBJ_OWNER, 8))
+                ? *(nint*)(srcTobj + CoreCombatUtil.TOBJ_OWNER)
                 : 0;
             nint abilityPtr = *(nint*)(dmgPtr + DMG_ABILITY);
 
@@ -526,7 +565,7 @@ public static unsafe class Phase5Hooks
     private static void CharacterDieDetour(nint thisChar, byte fromDamage, nint killersVec, byte flag)
     {
         _dieCount++;
-        int faction = SyncEngine.GetFaction(thisChar);
+        int faction = CoreCombatUtil.GetFaction(thisChar);
         nint killerPtr = ExtractPrimaryKiller(thisChar, killersVec);
 
         Table? hookCtx = null;
@@ -581,7 +620,7 @@ public static unsafe class Phase5Hooks
         }
 
         string name = ReadCharName(thisChar);
-        int faction = SyncEngine.GetFaction(thisChar);
+        int faction = CoreCombatUtil.GetFaction(thisChar);
         bool origFx = playEffects != 0;
 
         bool canceled = LuaEngine.DispatchHookPrefix("combat.corpsePop", ctx =>
@@ -619,8 +658,8 @@ public static unsafe class Phase5Hooks
         {
             string spawnerName = ReadCharName(spawnerChar);
             string spawnedName = ReadCharName(spawnedChar);
-            int faction = SyncEngine.GetFaction(spawnedChar);
-            string abilGon = ActionCodec.ReadAbilityGonName(sourceAbility);
+            int faction = CoreCombatUtil.GetFaction(spawnedChar);
+            string abilGon = CoreCombatUtil.ReadAbilityGonName(sourceAbility);
 
             bool canceled = LuaEngine.DispatchHookPrefix("combat.spawnCharacter", ctx =>
             {
@@ -653,9 +692,12 @@ public static unsafe class Phase5Hooks
         _fightEndCount++;
         LastLevelPtr = thisLevel;
 
-        bool won = thisLevel != 0 && ModTheMewCore.IsReadablePub(thisLevel + LEVEL_WON, 4) && *(byte*)(thisLevel + LEVEL_WON) != 0;
-        bool lost = thisLevel != 0 && ModTheMewCore.IsReadablePub(thisLevel + LEVEL_LOST, 2) && *(byte*)(thisLevel + LEVEL_LOST) != 0;
-        string levelFile = thisLevel != 0 ? ModTheMewCore.SafeReadGStringPub(thisLevel + LEVEL_FILENAME) : "";
+        int offWon = GameOffsets.LevelWon;
+        int offLost = GameOffsets.LevelLost;
+        int offFilename = GameOffsets.LevelFilename;
+        bool won = thisLevel != 0 && ModTheMewCore.IsReadablePub(thisLevel + offWon, 4) && *(byte*)(thisLevel + offWon) != 0;
+        bool lost = thisLevel != 0 && ModTheMewCore.IsReadablePub(thisLevel + offLost, 2) && *(byte*)(thisLevel + offLost) != 0;
+        string levelFile = thisLevel != 0 ? ModTheMewCore.SafeReadGStringPub(thisLevel + offFilename) : "";
 
         Table? hookCtx = null;
         if (HasAnySubscribers("combat.fightEnd"))
@@ -675,6 +717,125 @@ public static unsafe class Phase5Hooks
         catch (Exception ex) { ModTheMewCore.Log($"[Phase5Hooks] OnFightEnded subscriber error: {ex.Message}"); }
 
         LuaEngine.DispatchHookPostfix("combat.fightEnd", hookCtx);
+    }
+
+    // 7b. void glaiel::Character::OnBattleEnd(Character* this, bool won)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void CharacterOnBattleEndDetour(nint thisChar, byte won)
+    {
+        _fightEndCount++;
+        Table? hookCtx = null;
+        if (HasAnySubscribers("combat.battleEnd"))
+        {
+            string charName = ReadCharName(thisChar);
+            int faction = CoreCombatUtil.GetFaction(thisChar);
+            bool origWon = won != 0;
+
+            LuaEngine.DispatchHookPrefix("combat.battleEnd", ctx =>
+            {
+                ctx["character"] = $"0x{thisChar:X}";
+                ctx["charPtr"] = $"0x{thisChar:X}";
+                ctx["characterName"] = charName;
+                ctx["name"] = charName;
+                ctx["faction"] = faction;
+                ctx["won"] = origWon;
+            }, out hookCtx);
+
+            if (hookCtx != null && TryGetBool(hookCtx, "won", out bool mutWon))
+                won = (byte)(mutWon ? 1 : 0);
+        }
+
+        // Always execute original so per-character end-of-battle cleanup runs cleanly
+        ((delegate* unmanaged[Cdecl]<nint, byte, void>)_characterOnBattleEndOrig)(thisChar, won);
+        LuaEngine.DispatchHookPostfix("combat.battleEnd", hookCtx);
+    }
+
+    // 7c. bool glaiel::Level::wave_cleared(Level* this)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte LevelWaveClearedDetour(nint thisLevel)
+    {
+        if (thisLevel != 0) LastLevelPtr = thisLevel;
+        if (!HasAnySubscribers("combat.waveCleared"))
+            return ((delegate* unmanaged[Cdecl]<nint, byte>)_levelWaveClearedOrig)(thisLevel);
+
+        bool canceled = LuaEngine.DispatchHookPrefix("combat.waveCleared", ctx =>
+        {
+            ctx["levelPtr"] = $"0x{thisLevel:X}";
+        }, out Table? hookCtx);
+
+        byte result;
+        if (canceled)
+        {
+            _canceledCount++;
+            bool preVal = hookCtx != null && TryGetBool(hookCtx, "cleared", out bool cv) && cv;
+            result = (byte)(preVal ? 1 : 0);
+            if (hookCtx != null)
+            {
+                hookCtx["cleared"] = preVal;
+                LuaEngine.DispatchHookPostfix("combat.waveCleared", hookCtx);
+                if (TryGetBool(hookCtx, "cleared", out bool postCanceled))
+                    result = (byte)(postCanceled ? 1 : 0);
+            }
+            return result;
+        }
+
+        result = ((delegate* unmanaged[Cdecl]<nint, byte>)_levelWaveClearedOrig)(thisLevel);
+        if (hookCtx != null)
+        {
+            if (TryGetBool(hookCtx, "cleared", out bool preOverride))
+                result = (byte)(preOverride ? 1 : 0);
+            else
+                hookCtx["cleared"] = result != 0;
+
+            LuaEngine.DispatchHookPostfix("combat.waveCleared", hookCtx);
+            if (TryGetBool(hookCtx, "cleared", out bool postOverride))
+                result = (byte)(postOverride ? 1 : 0);
+        }
+        return result;
+    }
+
+    // 7d. bool glaiel::Level::cats_dead(Level* this)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte LevelCatsDeadDetour(nint thisLevel)
+    {
+        if (thisLevel != 0) LastLevelPtr = thisLevel;
+        if (!HasAnySubscribers("combat.catsDead"))
+            return ((delegate* unmanaged[Cdecl]<nint, byte>)_levelCatsDeadOrig)(thisLevel);
+
+        bool canceled = LuaEngine.DispatchHookPrefix("combat.catsDead", ctx =>
+        {
+            ctx["levelPtr"] = $"0x{thisLevel:X}";
+        }, out Table? hookCtx);
+
+        byte result;
+        if (canceled)
+        {
+            _canceledCount++;
+            bool preVal = hookCtx != null && TryGetBool(hookCtx, "allDead", out bool dv) && dv;
+            result = (byte)(preVal ? 1 : 0);
+            if (hookCtx != null)
+            {
+                hookCtx["allDead"] = preVal;
+                LuaEngine.DispatchHookPostfix("combat.catsDead", hookCtx);
+                if (TryGetBool(hookCtx, "allDead", out bool postCanceled))
+                    result = (byte)(postCanceled ? 1 : 0);
+            }
+            return result;
+        }
+
+        result = ((delegate* unmanaged[Cdecl]<nint, byte>)_levelCatsDeadOrig)(thisLevel);
+        if (hookCtx != null)
+        {
+            if (TryGetBool(hookCtx, "allDead", out bool preOverride))
+                result = (byte)(preOverride ? 1 : 0);
+            else
+                hookCtx["allDead"] = result != 0;
+
+            LuaEngine.DispatchHookPostfix("combat.catsDead", hookCtx);
+            if (TryGetBool(hookCtx, "allDead", out bool postOverride))
+                result = (byte)(postOverride ? 1 : 0);
+        }
+        return result;
     }
 
     // ══════════════════════════════════════════════════════════════════
@@ -711,6 +872,46 @@ public static unsafe class Phase5Hooks
         LuaEngine.DispatchHookPostfix("house.passDay", hookCtx);
     }
 
+    // 8b. void glaiel::House::Save(House* this, MewSaveFile& save)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void HouseSaveDetour(nint thisHouse, nint saveFile)
+    {
+        _metaEventCount++;
+        Table? hookCtx = null;
+        if (HasAnySubscribers("house.save"))
+        {
+            LuaEngine.DispatchHookPrefix("house.save", ctx =>
+            {
+                ctx["housePtr"] = $"0x{thisHouse:X}";
+                ctx["savePtr"] = $"0x{saveFile:X}";
+                ctx["currentDay"] = LiveGameState.CurrentDay;
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, nint, void>)_houseSaveOrig)(thisHouse, saveFile);
+        LuaEngine.DispatchHookPostfix("house.save", hookCtx);
+    }
+
+    // 8c. void glaiel::House::Load(House* this, MewSaveFile& save)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void HouseLoadDetour(nint thisHouse, nint saveFile)
+    {
+        _metaEventCount++;
+        Table? hookCtx = null;
+        if (HasAnySubscribers("house.load"))
+        {
+            LuaEngine.DispatchHookPrefix("house.load", ctx =>
+            {
+                ctx["housePtr"] = $"0x{thisHouse:X}";
+                ctx["savePtr"] = $"0x{saveFile:X}";
+                ctx["currentDay"] = LiveGameState.CurrentDay;
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, nint, void>)_houseLoadOrig)(thisHouse, saveFile);
+        LuaEngine.DispatchHookPostfix("house.load", hookCtx);
+    }
+
     // 9. bool glaiel::ButchBox::try_place_cat(ButchBox* this, HouseCat* cat)
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte AdventurePlaceCatDetour(nint thisBox, nint houseCat)
@@ -742,6 +943,42 @@ public static unsafe class Phase5Hooks
         {
             hookCtx["placed"] = ok != 0;
             LuaEngine.DispatchHookPostfix("adventureBox.placeCat", hookCtx);
+        }
+        return ok;
+    }
+
+    // 9b. bool glaiel::ButchBox::try_remove_cat(ButchBox* this, HouseCat* cat)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte AdventureRemoveCatDetour(nint thisBox, nint houseCat)
+    {
+        _metaEventCount++;
+        Table? hookCtx = null;
+        if (HasAnySubscribers("adventure.removeCat"))
+        {
+            int slots = (thisBox != 0 && ModTheMewCore.IsReadablePub(thisBox + BUTCHBOX_SLOT_COUNT, 4))
+                ? *(int*)(thisBox + BUTCHBOX_SLOT_COUNT)
+                : 0;
+
+            bool canceled = LuaEngine.DispatchHookPrefix("adventure.removeCat", ctx =>
+            {
+                ctx["boxPtr"] = $"0x{thisBox:X}";
+                ctx["houseCatPtr"] = $"0x{houseCat:X}";
+                ctx["slotCount"] = slots;
+                ctx["removed"] = false;
+            }, out hookCtx);
+
+            if (canceled)
+            {
+                _canceledCount++;
+                return 0;
+            }
+        }
+
+        byte ok = ((delegate* unmanaged[Cdecl]<nint, nint, byte>)_adventureRemoveCatOrig)(thisBox, houseCat);
+        if (hookCtx != null)
+        {
+            hookCtx["removed"] = ok != 0;
+            LuaEngine.DispatchHookPostfix("adventure.removeCat", hookCtx);
         }
         return ok;
     }
@@ -791,10 +1028,12 @@ public static unsafe class Phase5Hooks
             string mapFile = thisMapScreen != 0 ? ModTheMewCore.SafeReadGStringPub(thisMapScreen + MAPSCREEN_FILENAME) : "";
             string nodeGroup = mapNode != 0 ? ModTheMewCore.SafeReadGStringPub(mapNode + MAPNODE_GROUP) : "";
             string nodeName = mapNode != 0 ? ModTheMewCore.SafeReadGStringPub(mapNode + MAPNODE_NAME) : "";
-            int nodeIndex = (mapNode != 0 && ModTheMewCore.IsReadablePub(mapNode + MAPNODE_INDEX, 4))
-                ? *(int*)(mapNode + MAPNODE_INDEX) : -1;
-            int nodeType = (mapNode != 0 && ModTheMewCore.IsReadablePub(mapNode + MAPNODE_TYPE, 4))
-                ? *(int*)(mapNode + MAPNODE_TYPE) : -1;
+            int offIdx = GameOffsets.MapNodeIndex;
+            int offType = GameOffsets.MapNodeType;
+            int nodeIndex = (mapNode != 0 && ModTheMewCore.IsReadablePub(mapNode + offIdx, 4))
+                ? *(int*)(mapNode + offIdx) : -1;
+            int nodeType = (mapNode != 0 && ModTheMewCore.IsReadablePub(mapNode + offType, 4))
+                ? *(int*)(mapNode + offType) : -1;
 
             bool canceled = LuaEngine.DispatchHookPrefix("map.enterNode", ctx =>
             {
@@ -1016,6 +1255,92 @@ public static unsafe class Phase5Hooks
         return scenePtr;
     }
 
+    // 17. void glaiel::MewSaveFile::open_or_create(MewSaveFile* this, std::string filename [by-val, callee-destroyed])
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SaveOpenOrCreateDetour(nint thisSaveFile, nint filenameStdStr)
+    {
+        _metaEventCount++;
+        // CRITICAL MSVC x64 ABI: read by-val std::string BEFORE original destroys it, and ALWAYS call original.
+        string filename = ReadSafeUtf8StdString(filenameStdStr);
+
+        Table? hookCtx = null;
+        if (HasAnySubscribers("save.open"))
+        {
+            LuaEngine.DispatchHookPrefix("save.open", ctx =>
+            {
+                ctx["savePtr"] = $"0x{thisSaveFile:X}";
+                ctx["filename"] = filename;
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, nint, void>)_saveOpenOrCreateOrig)(thisSaveFile, filenameStdStr);
+        LuaEngine.DispatchHookPostfix("save.open", hookCtx);
+    }
+
+    // 18. void glaiel::CombatMenu::show(CombatMenu* this, std::vector<Option> opts [by-val], Character* chr)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void CombatMenuShowDetour(nint thisMenu, nint optsVec, nint charPtr)
+    {
+        _metaEventCount++;
+        // CRITICAL MSVC x64 ABI: read fields BEFORE original destroys by-val std::vector<Option>, and ALWAYS call original.
+        Table? hookCtx = null;
+        if (HasAnySubscribers("ui.combatMenuShow"))
+        {
+            string charName = ReadCharName(charPtr);
+            LuaEngine.DispatchHookPrefix("ui.combatMenuShow", ctx =>
+            {
+                ctx["menuPtr"] = $"0x{thisMenu:X}";
+                ctx["character"] = $"0x{charPtr:X}";
+                ctx["charPtr"] = $"0x{charPtr:X}";
+                ctx["characterName"] = charName;
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)_combatMenuShowOrig)(thisMenu, optsVec, charPtr);
+        LuaEngine.DispatchHookPostfix("ui.combatMenuShow", hookCtx);
+    }
+
+    // 19. void glaiel::CombatMenu::hide(CombatMenu* this)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void CombatMenuHideDetour(nint thisMenu)
+    {
+        _metaEventCount++;
+        Table? hookCtx = null;
+        if (HasAnySubscribers("ui.combatMenuHide"))
+        {
+            LuaEngine.DispatchHookPrefix("ui.combatMenuHide", ctx =>
+            {
+                ctx["menuPtr"] = $"0x{thisMenu:X}";
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, void>)_combatMenuHideOrig)(thisMenu);
+        LuaEngine.DispatchHookPostfix("ui.combatMenuHide", hookCtx);
+    }
+
+    // 20. void glaiel::YesNoPrompt::Open(std::string promptKey [by-val], std::function onYes [by-val], std::function onNo [by-val], Scene* parent)
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void YesNoPromptOpenDetour(nint promptKeyStdStr, nint onYesFn, nint onNoFn, nint parentScene)
+    {
+        _metaEventCount++;
+        // CRITICAL MSVC x64 ABI: read by-val std::string BEFORE original destroys it, and ALWAYS call original
+        // so the callee cleanly destroys promptKey, onYes, and onNo.
+        string promptKey = ReadSafeUtf8StdString(promptKeyStdStr);
+
+        Table? hookCtx = null;
+        if (HasAnySubscribers("ui.yesNoPrompt"))
+        {
+            LuaEngine.DispatchHookPrefix("ui.yesNoPrompt", ctx =>
+            {
+                ctx["promptKey"] = promptKey;
+                ctx["scenePtr"] = $"0x{parentScene:X}";
+            }, out hookCtx);
+        }
+
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, void>)_yesNoPromptOpenOrig)(promptKeyStdStr, onYesFn, onNoFn, parentScene);
+        LuaEngine.DispatchHookPostfix("ui.yesNoPrompt", hookCtx);
+    }
+
     // ══════════════════════════════════════════════════════════════════
     //  SAFE MEMORY & LUA CONTEXT HELPERS
     // ══════════════════════════════════════════════════════════════════
@@ -1055,6 +1380,27 @@ public static unsafe class Phase5Hooks
         return new string(data, 0, (int)len);
     }
 
+    private static string ReadSafeUtf8StdString(nint addr, int maxLen = 512)
+    {
+        if (addr == 0 || !ModTheMewCore.IsReadablePub(addr, 32)) return "";
+        long len = *(long*)(addr + 16);
+        long cap = *(long*)(addr + 24);
+        if (len <= 0 || len > maxLen || cap < len) return "";
+
+        byte* data;
+        if (cap <= 15)
+        {
+            data = (byte*)addr;
+        }
+        else
+        {
+            nint heapPtr = *(nint*)addr;
+            if (heapPtr == 0 || !ModTheMewCore.IsReadablePub(heapPtr, (int)len)) return "";
+            data = (byte*)heapPtr;
+        }
+        return Encoding.UTF8.GetString(data, (int)len);
+    }
+
     private static nint ExtractPrimaryKiller(nint dyingChar, nint killersVec)
     {
         // 1. Primary: killers CustomVectorInterface<Character*, TemporaryPodBuffer<8>>* (+0x04 count, +0x08 Character**)
@@ -1073,8 +1419,8 @@ public static unsafe class Phase5Hooks
         if (dyingChar != 0 && ModTheMewCore.IsReadablePub(dyingChar + CHAR_LAST_DAMAGED_REF, 8))
         {
             nint tobj = *(nint*)(dyingChar + CHAR_LAST_DAMAGED_REF);
-            if (tobj != 0 && ModTheMewCore.IsReadablePub(tobj + SyncEngine.TOBJ_OWNER, 8))
-                return *(nint*)(tobj + SyncEngine.TOBJ_OWNER);
+            if (tobj != 0 && ModTheMewCore.IsReadablePub(tobj + CoreCombatUtil.TOBJ_OWNER, 8))
+                return *(nint*)(tobj + CoreCombatUtil.TOBJ_OWNER);
         }
 
         return 0;

@@ -497,12 +497,12 @@ Schedule a safe main-thread teardown and hot-reload of all Lua mods.
 
 ## `mew.api`: Cross-Mod Shared Lua API Registry {: #mew-api }
 
-Publish and consume shared Lua libraries across mods (such as `vs_roster` or `coop_campaign`). Declare dependencies in `mod.json` so providers load before consumers.
+Publish and consume shared Lua libraries across mods (such as `difficulty_rework` or `chronomancer_class`). Declare dependencies in `mod.json` so providers load before consumers.
 
 ```lua
-local roster = mew.api.get("vs_roster")
-if roster then
-    mod.log("Loaded shared vs_roster API")
+local rework = mew.api.get("difficulty_rework")
+if rework then
+    mod.log("Loaded shared difficulty_rework API")
 end
 ```
 
@@ -515,7 +515,7 @@ Register a shared cross-mod Lua API table under `name` so dependent mods can ret
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">name</span> <span class="api-type">string</span>: Unique shared API identifier (for example `"vs_roster"`, `"coop_campaign"`)
+- <span class="api-param-name">name</span> <span class="api-type">string</span>: Unique shared API identifier (for example `"difficulty_rework"`, `"chronomancer_class"`)
 - <span class="api-param-name">tbl</span> <span class="api-type">table</span>: Lua table of exported functions and state
 
 </div>
@@ -605,15 +605,23 @@ Parse a JSON string into a Lua primitive, array, or table (returns `nil` on pars
 
 </div>
 
-## `mew.resolver`: Engine Symbol Resolver {: #mew-resolver }
+## `mew.resolver`: Engine Symbol Resolver, Version Detection & RTTI TypeIDs {: #mew-resolver }
 
-Look up resolved game function addresses for native plugins and diagnostics.
+Look up self-healing game function addresses (143 targets across Mewgenics `v1.1` and `v1.2+`), detect whether the running binary is `v1.2` beta or newer, and query runtime MSVC RTTI Component TypeIDs.
+
+```lua
+if mew.resolver.isV12() then
+    mod.log("Running on Mewgenics v1.2+ (House TypeID=" .. tostring(mew.resolver.typeId("House")) .. ")")
+end
+```
+
+<div class="api-jump-list"><a href="#mew-resolver-status">status</a><a href="#mew-resolver-get">get</a><a href="#mew-resolver-isv12">isV12</a><a href="#mew-resolver-typeid">typeId</a><a href="#mew-resolver-typeids">typeIds</a></div>
 
 ### status {: .api-func-heading #mew-resolver-status }
 <div class="api-sig"><span class="sig-ns">mew.resolver.</span><span class="sig-name">status</span><span class="sig-punct">(</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">table&lt;string, <a href="#struct-mewresolvedtarget">MewResolvedTarget</a>&gt;</span></div>
 <div class="api-body" markdown="1">
 
-Return the full self-healing `GameResolver` status map keyed by canonical target name (all 124+ engine symbols).
+Return the full self-healing `GameResolver` status map keyed by canonical target name (all 143 engine targets across Mewgenics `v1.1` and `v1.2+`).
 
 <div class="api-field-label">Returns</div>
 <div class="api-returns" markdown="1">
@@ -638,6 +646,52 @@ Look up resolution status and hex RVA for a single canonical target key or C++ s
 <div class="api-field-label">Returns</div>
 <div class="api-returns" markdown="1">
 <span class="api-type"><a href="#struct-mewresolvedtarget">MewResolvedTarget</a> | nil</span> `target`: Resolved target entry, or `nil`
+</div>
+
+</div>
+
+### isV12 {: .api-func-heading #mew-resolver-isv12 }
+<div class="api-sig"><span class="sig-ns">mew.resolver.</span><span class="sig-name">isV12</span><span class="sig-punct">(</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">boolean</span></div>
+<div class="api-body" markdown="1">
+
+Return true when running on Mewgenics `v1.2` beta ("Butch Jobs") or newer (detected automatically via runtime MSVC RTTI Component TypeIDs).
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type">boolean</span> `isV12`: True on Mewgenics `v1.2+`, false on `v1.0`/`v1.1`
+</div>
+
+</div>
+
+### typeId {: .api-func-heading #mew-resolver-typeid }
+<div class="api-sig"><span class="sig-ns">mew.resolver.</span><span class="sig-name">typeId</span><span class="sig-punct">(</span><span class="sig-param">name</span><span class="sig-punct">:</span> <span class="sig-type">string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">integer | nil</span></div>
+<div class="api-body" markdown="1">
+
+Resolve a runtime ECS Component TypeID by short class name (for example `"House"`, `"MainMenu"`, `"TurnControl"`, `"Passive"`, `"Status"`, `"PlayerBrain"`) or full MSVC RTTI descriptor string (`".?AVHouse@glaiel@@"`). Returns `nil` if the class is not found in the loaded binary.
+
+<div class="api-field-label">Parameters</div>
+<div class="api-params" markdown="1">
+
+- <span class="api-param-name">name</span> <span class="api-type">string</span>: Short class name or full MSVC RTTI descriptor string
+
+</div>
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type">integer | nil</span> `typeId`: Resolved runtime Component TypeID, or `nil` if unresolved
+</div>
+
+</div>
+
+### typeIds {: .api-func-heading #mew-resolver-typeids }
+<div class="api-sig"><span class="sig-ns">mew.resolver.</span><span class="sig-name">typeIds</span><span class="sig-punct">(</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret"><a href="#struct-mewresolvertypeids">MewResolverTypeIds</a></span></div>
+<div class="api-body" markdown="1">
+
+Return a snapshot of all cached runtime Component TypeIDs keyed by short class name alongside `isV12OrNewer` and `sceneCreateMainMenuTakesEntity` capability flags.
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type"><a href="#struct-mewresolvertypeids">MewResolverTypeIds</a></span> `typeIds`: Cached Component TypeID map and `v1.2+` ABI flags
 </div>
 
 </div>
@@ -1170,15 +1224,15 @@ Execute an engine debug console command by injecting keystrokes into the game wi
 Direct process memory read/write/dump primitives and heap diagnostic probes.
 
 #### readInt {: .api-func-heading #mew-readint }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readInt</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">integer</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readInt</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">integer</span></div>
 <div class="api-body" markdown="1">
 
-Read a raw 32-bit signed integer from process memory at `address`.
+Read a raw 32-bit signed integer from process memory at `address` (returns `0` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
 
 </div>
 
@@ -1193,15 +1247,15 @@ Read a raw 32-bit signed integer from process memory at `address`.
 </div>
 
 #### readFloat {: .api-func-heading #mew-readfloat }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readFloat</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">number</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readFloat</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">number</span></div>
 <div class="api-body" markdown="1">
 
-Read a raw 32-bit IEEE 754 float from process memory at `address`.
+Read a raw 32-bit IEEE 754 float from process memory at `address` (returns `0` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
 
 </div>
 
@@ -1213,15 +1267,15 @@ Read a raw 32-bit IEEE 754 float from process memory at `address`.
 </div>
 
 #### readLong {: .api-func-heading #mew-readlong }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readLong</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">integer</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readLong</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">integer</span></div>
 <div class="api-body" markdown="1">
 
-Read a raw 64-bit signed integer from process memory at `address`.
+Read a raw 64-bit signed integer from process memory at `address` (returns `0` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
 
 </div>
 
@@ -1233,16 +1287,16 @@ Read a raw 64-bit signed integer from process memory at `address`.
 </div>
 
 #### readString {: .api-func-heading #mew-readstring }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">, </span><span class="sig-param">maxLen</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">, </span><span class="sig-param">maxLen?</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
 <div class="api-body" markdown="1">
 
-Read a null-terminated ASCII string from process memory at `address` up to `maxLen` bytes.
+Read a null-terminated ASCII string from process memory at `address` up to `maxLen` bytes (returns `""` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
-- <span class="api-param-name">maxLen</span> <span class="api-type">integer</span>: Maximum bytes to scan
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
+- <span class="api-param-name">maxLen</span> <span class="api-type">integer</span> *(optional)*: Maximum bytes to scan (default `256`)
 
 </div>
 
@@ -1254,15 +1308,15 @@ Read a null-terminated ASCII string from process memory at `address` up to `maxL
 </div>
 
 #### readGString {: .api-func-heading #mew-readgstring }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readGString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readGString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
 <div class="api-body" markdown="1">
 
-Read a native engine narrow string struct at `address` into a Lua string.
+Read a native engine narrow string struct at `address` into a Lua string (returns `""` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address of the native narrow string
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address of the native narrow string
 
 </div>
 
@@ -1274,15 +1328,15 @@ Read a native engine narrow string struct at `address` into a Lua string.
 </div>
 
 #### readWString {: .api-func-heading #mew-readwstring }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readWString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">readWString</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
 <div class="api-body" markdown="1">
 
-Read a native engine wide (UTF-16) string struct at `address` into a Lua string.
+Read a native engine wide (UTF-16) string struct at `address` into a Lua string (returns `""` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address of the native wide string
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address of the native wide string
 
 </div>
 
@@ -1294,49 +1348,64 @@ Read a native engine wide (UTF-16) string struct at `address` into a Lua string.
 </div>
 
 #### writeInt {: .api-func-heading #mew-writeint }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">writeInt</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">, </span><span class="sig-param">value</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">nil</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">writeInt</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">, </span><span class="sig-param">value</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">boolean</span></div>
 <div class="api-body" markdown="1">
 
-Write a raw 32-bit signed integer to process memory at `address`.
+Write a raw 32-bit signed integer to process memory at `address` (returns `false` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
 - <span class="api-param-name">value</span> <span class="api-type">integer</span>: 32-bit signed integer value to write
 
+</div>
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type">boolean</span> `ok`: True when the write succeeded
 </div>
 
 </div>
 
 #### writeFloat {: .api-func-heading #mew-writefloat }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">writeFloat</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">, </span><span class="sig-param">value</span><span class="sig-punct">:</span> <span class="sig-type">number</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">nil</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">writeFloat</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">, </span><span class="sig-param">value</span><span class="sig-punct">:</span> <span class="sig-type">number</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">boolean</span></div>
 <div class="api-body" markdown="1">
 
-Write a raw 32-bit IEEE 754 float to process memory at `address`.
+Write a raw 32-bit IEEE 754 float to process memory at `address` (returns `false` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Virtual memory address
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Virtual memory address (integer or `"0x..."` hex string)
 - <span class="api-param-name">value</span> <span class="api-type">number</span>: 32-bit float value to write
 
+</div>
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type">boolean</span> `ok`: True when the write succeeded
 </div>
 
 </div>
 
 #### dumpMem {: .api-func-heading #mew-dumpmem }
-<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">dumpMem</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">, </span><span class="sig-param">size</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">nil</span></div>
+<div class="api-sig"><span class="sig-ns">mew.</span><span class="sig-name">dumpMem</span><span class="sig-punct">(</span><span class="sig-param">address</span><span class="sig-punct">:</span> <span class="sig-type">integer | string</span><span class="sig-punct">, </span><span class="sig-param">size?</span><span class="sig-punct">:</span> <span class="sig-type">integer</span><span class="sig-punct">)</span> <span class="sig-punct">-&gt;</span> <span class="sig-ret">string</span></div>
 <div class="api-body" markdown="1">
 
-Log a formatted hex and ASCII dump of `size` bytes starting at `address` to `modthemew.log`.
+Log and return a formatted hex and ASCII dump of `size` bytes starting at `address` (returns `""` if unreadable).
 
 <div class="api-field-label">Parameters</div>
 <div class="api-params" markdown="1">
 
-- <span class="api-param-name">address</span> <span class="api-type">integer</span>: Starting virtual memory address
-- <span class="api-param-name">size</span> <span class="api-type">integer</span>: Number of bytes to dump
+- <span class="api-param-name">address</span> <span class="api-type">integer | string</span>: Starting virtual memory address (integer or `"0x..."` hex string)
+- <span class="api-param-name">size</span> <span class="api-type">integer</span> *(optional)*: Number of bytes to dump (default `64`)
 
+</div>
+
+<div class="api-field-label">Returns</div>
+<div class="api-returns" markdown="1">
+<span class="api-type">string</span> `dump`: Formatted hex and ASCII dump
 </div>
 
 </div>
@@ -1381,7 +1450,7 @@ Diagnostic helper: asynchronously scan the heap for combat `Character` structs m
 
 ## Data Structures
 
-<div class="api-jump-list"><a href="#struct-mewmodcontext">MewModContext</a><a href="#struct-mewmodinfo">MewModInfo</a><a href="#struct-mewhooksubscriptioninfo">MewHookSubscriptionInfo</a><a href="#struct-mewnativehookinfo">MewNativeHookInfo</a><a href="#struct-mewresolvedtarget">MewResolvedTarget</a></div>
+<div class="api-jump-list"><a href="#struct-mewmodcontext">MewModContext</a><a href="#struct-mewmodinfo">MewModInfo</a><a href="#struct-mewhooksubscriptioninfo">MewHookSubscriptionInfo</a><a href="#struct-mewnativehookinfo">MewNativeHookInfo</a><a href="#struct-mewresolvedtarget">MewResolvedTarget</a><a href="#struct-mewresolvertypeids">MewResolverTypeIds</a></div>
 
 ### MewModContext {: .api-struct-heading #struct-mewmodcontext }
 <div class="api-body" markdown="1">
@@ -1452,5 +1521,27 @@ Diagnostic helper: asynchronously scan the heap for combat `Character` structs m
 | `ok` | <span class="api-type">boolean</span> | True when target resolved cleanly in the current binary |
 | `rva` | <span class="api-type">string</span> | Hex relative virtual address string |
 | `detail` | <span class="api-type">string</span> | Diagnostic detail describing how the target was located or why it failed |
+
+</div>
+
+### MewResolverTypeIds {: .api-struct-heading #struct-mewresolvertypeids }
+<div class="api-body" markdown="1">
+
+| Field | Type | Description |
+|---|---|---|
+| `House` | <span class="api-type">integer</span> | Runtime Component TypeID for `House` |
+| `MainMenu` | <span class="api-type">integer</span> | Runtime Component TypeID for `MainMenu` |
+| `MewDirector` | <span class="api-type">integer</span> | Runtime Component TypeID for `MewDirector` |
+| `TacticsObject` | <span class="api-type">integer</span> | Runtime Component TypeID for `TacticsObject` |
+| `TurnControl` | <span class="api-type">integer</span> | Runtime Component TypeID for `TurnControl` |
+| `Passive` | <span class="api-type">integer</span> | Runtime Component TypeID for `Passive` |
+| `Status` | <span class="api-type">integer</span> | Runtime Component TypeID for `Status` |
+| `Level` | <span class="api-type">integer</span> | Runtime Component TypeID for `Level` |
+| `PauseMenu` | <span class="api-type">integer</span> | Runtime Component TypeID for `PauseMenu` |
+| `Character` | <span class="api-type">integer</span> | Runtime Component TypeID for `Character` |
+| `PlayerBrain` | <span class="api-type">integer</span> | Runtime Component TypeID for `PlayerBrain` |
+| `isV12OrNewer` | <span class="api-type">boolean</span> | True when running on Mewgenics `v1.2` beta or newer |
+| `sceneCreateMainMenuTakesEntity` | <span class="api-type">boolean</span> | True when `SceneCreateMainMenu` takes 2 arguments on `v1.2+` |
+| `[string]` | <span class="api-type">integer &#124; boolean</span> | Additional dynamically resolved Component TypeIDs keyed by short class name |
 
 </div>

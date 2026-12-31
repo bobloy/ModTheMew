@@ -79,51 +79,39 @@ public static class ModTheMewCore
             // Initialize combat state cache & console command processor hook
             CombatHooks.Init(_gameBase);
 
-            // Install self-healing combat, determinism, UI automation, and VS sync hooks
+            // Install self-healing combat, main-thread tick, and UI automation hooks
             VsHooks.Install();
 
-            // Install combat & campaign EventBus hooks, Lua SDK hooks, runtime GON/SWF injector, and VS Arena manager
+            // Install combat & campaign EventBus hooks, Lua SDK hooks, and runtime GON/SWF injector
             Phase5Hooks.Install();
             ModSdkExtensions.Install();
             GonInjector.Install();
-            VsArena.Install();
-            Phase5Hooks.OnCharacterDied += VsArena.OnCharacterDied;
 
-            // Install built-in native "VERSUS / CO-OP" in-game menu & zero-dev_mode Battle Arena launcher
+            // Install native SWF custom menu button injection hooks (CoreMenuRegistry)
             InGameMenu.InstallHooks();
 
-            // Probe optional MewUI C-ABI module, Steamworks P2P interfaces, and symmetric VS arena presets
-            MewUiBridge.Probe();
-            SteamP2pTransport.Probe();
-            int arenaCount = ArenaMapLoader.ReloadArenas();
-            Log($"[Arena] Loaded {arenaCount} VS arena preset(s) (active='{ArenaMapLoader.ActivePresetName}')");
+            // Install native Flash/SWF player UI engine & F9 Lobby bridge (before plugins load)
+            NativeSwfUi.Install();
 
-            // Run lightweight self-tests on storage, multiplayer action/snapshot codecs, arenas & transport framing
+            // Probe optional MewUI C-ABI module
+            MewUiBridge.Probe();
+
+            // Run lightweight self-tests on core storage, custom class registry, and ABI v3 service bridge
             if (!ModStorage.SelfTest(out string storeErr))
                 Log($"WARNING: ModStorage self-test failed: {storeErr}");
-            if (!ActionCodec.SelfTest(out string codecErr))
-                Log($"WARNING: ActionCodec self-test failed: {codecErr}");
-            if (!BoardSync.SelfTest(out string boardSyncErr))
-                Log($"WARNING: BoardSync self-test failed: {boardSyncErr}");
-            if (!ArenaMapLoader.SelfTest(out string arenaErr))
-                Log($"WARNING: ArenaMapLoader self-test failed: {arenaErr}");
-            if (!VsTransport.SelfTest(out string netErr))
-                Log($"WARNING: VsTransport self-test failed: {netErr}");
-            if (!MatchmakerClient.SelfTest(out string mmErr))
-                Log($"WARNING: MatchmakerClient self-test failed: {mmErr}");
             if (!ClassRegistry.SelfTest(out string clsErr))
                 Log($"WARNING: ClassRegistry self-test failed: {clsErr}");
+            if (!CoreServiceDispatcher.SelfTest(out string svcErr))
+                Log($"WARNING: CoreServiceDispatcher self-test failed: {svcErr}");
 
             // Initialize Lua scripting engine & load packaged mods
             LuaEngine.Init(_gameBase, _gameSize);
 
-            // Launch native Win32 Status & Lua Console HUD (F8) and Retired-Cat VS Draft Lobby (F9)
+            // Launch native Win32 Status & Lua Console HUD (F8)
             HudBridge.Start();
             Log("[HUD] Win32 Status & Lua Console ready (press F8 or call mew.ui.show())");
-            LobbyBridge.Start();
-            Log("[Lobby] Win32 Retired-Cat VS Draft & Match Lobby ready (press F9 or click VS Lobby in F8 HUD)");
 
-            // Ensure ModTheMewBoot.dll API v2 bridge is registered and <boot_dir>\plugins\*.dll are initialized
+            // Ensure ModTheMewBoot.dll API v3 bridge is registered and <boot_dir>\plugins\*.dll are initialized
             CoreBridge.RegisterWithBootHost();
             CoreBridge.NotifyBootHostReady();
 
@@ -228,8 +216,9 @@ public static class ModTheMewCore
         {
             try
             {
-                _consoleOriginal = Hooker.Hook(_consoleHandlerAddr,
-                    (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&ConsoleHandlerDetour);
+                Hooker.Hook(_consoleHandlerAddr,
+                    (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&ConsoleHandlerDetour,
+                    out _consoleOriginal);
                 Log($"[Core] MewDirector capture hook @ RVA 0x{Scanner.ToRva(_consoleHandlerAddr, _gameBase):X}");
             }
             catch (Exception ex)
@@ -244,7 +233,7 @@ public static class ModTheMewCore
     {
         _consoleCallCount++;
 
-        if (_capturedDirector == 0 && thisPtr != 0)
+        if (thisPtr != 0 && thisPtr != _capturedDirector)
         {
             _capturedDirector = thisPtr;
             Log($"[Core] Captured MewDirector* = 0x{thisPtr:X}");
@@ -304,8 +293,9 @@ public static class ModTheMewCore
 
             try
             {
-                _levelLoaderOriginal = Hooker.Hook(funcStart,
-                    (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&LevelLoaderDetour);
+                Hooker.Hook(funcStart,
+                    (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint>)&LevelLoaderDetour,
+                    out _levelLoaderOriginal);
                 Log($"[Core] Level loader hook @ RVA 0x{Scanner.ToRva(funcStart, _gameBase):X}");
                 return;
             }
@@ -497,35 +487,45 @@ public static class ModTheMewCore
     }
 
     internal static nint GameBase => _gameBase;
+    internal static int GameSize => _gameSize;
 
     internal static void NotifyDirectorCaptured(nint directorPtr)
     {
-        if (directorPtr != 0 && _capturedDirector == 0)
+        if (directorPtr != 0 && directorPtr != _capturedDirector)
         {
+            nint prev = _capturedDirector;
             _capturedDirector = directorPtr;
-            Log($"[Core] Captured MewDirector* = 0x{directorPtr:X} (via MewDirector::init / FindObjectOfTypeAnywhere)");
+            if (prev == 0)
+                Log($"[Core] Captured MewDirector* = 0x{directorPtr:X} (via MewDirector::init / FindObjectOfTypeAnywhere)");
+            else
+                Log($"[Core] Updated MewDirector* 0x{prev:X} -> 0x{directorPtr:X} (via MewDirector::init / FindObjectOfTypeAnywhere)");
         }
     }
 
     internal static void OnGameThreadTick()
     {
-        InGameMenu.PumpGameThreadQueue();
+        CoreThread.PumpMainThread();
     }
 
     internal static unsafe nint CapturedDirector
     {
         get
         {
-            if (_capturedDirector != 0) return _capturedDirector;
+            // Prefer the live engine `MewDirector::instance` global slot first so transitioning
+            // from Title-Screen MewDirector -> Campaign MewDirector on save load never serves a stale pointer.
             if (_directorGlobalAddr != 0 && IsReadable(_directorGlobalAddr, 8))
             {
                 nint val = *(nint*)_directorGlobalAddr;
-                if (val != 0 && IsReadable(val, 0x720))
+                if (val != 0 && IsReadable(val, 0x720) && *(byte*)(val + 0x0F) == 0)
                 {
-                    _capturedDirector = val;
+                    if (val != _capturedDirector)
+                        _capturedDirector = val;
                     return val;
                 }
             }
+            nint cur = _capturedDirector;
+            if (cur != 0 && IsReadable(cur, 0x720) && *(byte*)(cur + 0x0F) == 0)
+                return cur;
             return 0;
         }
     }

@@ -2,8 +2,10 @@
 //
 // Version & loader compatibility notes:
 // - Mewgenics v1.2+ ("Butch Jobs" update, build 1.2.21655+): reads `modinfo.gon`
-//   with `requires_version [1.0 1.1 1.2]` in each `-modpaths` folder and supports native
-//   startup DLL loading via `-loaddll` with zero `version.dll` proxy required.
+//   with `requires_version [1.0 1.1 1.2]` in each `-modpaths` folder and validates it in
+//   either the DLL's parent folder or grandparent folder when launched with native
+//   `-loaddlls <count> <dll>` (LoadLibraryA / DllMain; zero `version.dll` proxy required).
+//   Note: `modinfo.gon` does not support `#include`.
 // - Mewgenics v1.0 / v1.1 (build 1.1.21239): covered by the official multi-version
 //   `requires_version [1.0 1.1 1.2]` array syntax; load via Mewjector v3.5+ (`version.dll`
 //   / `MjInit`) and Mewtator v1.1+ (`description.json`).
@@ -11,5 +13,5 @@
 name "ModTheMew"
 author "Bobloy"
 version "0.11.0"
-description "Open-source hot-reload Lua & C-ABI modding framework (124 targets, 59 hooks, custom classes) and opt-in multiplayer suite (Prestige Gauntlet, Live VS, Spectator Tournaments, Shared-HP Raids, Co-op) for Mewgenics."
+description "Open-source hot-reload Lua & C-ABI v3 modding framework for Mewgenics v1.0, v1.1, and v1.2 beta (143 self-healing engine targets, 61 EventBus hooks, 79-export C-ABI v3 host, native Flash/SWF player UI, custom classes; pairs with the separate ModTheMew-MP companion plugin for online multiplayer)."
 requires_version [1.0 1.1 1.2]

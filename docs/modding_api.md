@@ -23,7 +23,7 @@ end
 
 ModTheMew watches `<Mewgenics>\lua_mods\` for edits to `.lua` and `.json` files:
 
-- When you save a file, ModTheMew tears down existing Lua hook subscriptions, timers, custom buttons, and hotkeys, then reloads all enabled mods cleanly on the main game thread (debounced at 1.5 seconds between reloads).
+- When you save a file, ModTheMew tears down existing Lua hook subscriptions, timers, custom buttons, native SWF UI panels/scenes (`mew.ui.swf.*` / `mew.ui.panel.*`), and hotkeys, then reloads all enabled mods cleanly on the main game thread (debounced at 1.5 seconds between reloads).
 - Writes made by your mod through `mod.config` automatically suppress watcher bounce so saving settings never triggers an unintended reload loop.
 - You can trigger a reload manually anytime via **`F8` -> Reload Mods** or by calling `mew.mods.reload()`.
 

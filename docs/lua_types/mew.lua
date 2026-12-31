@@ -1,5 +1,5 @@
 ---@meta
--- ModTheMew LuaLS / EmmyLua Type Definitions (v0.11.0: Lua Modding SDK, Combat Mutators, House/Economy/Breeding, Timers, Native SWF Buttons/Toasts/Confirm, Hotkeys, Text/Audio/VFX, Custom Classes & Multiplayer Suite)
+-- ModTheMew LuaLS / EmmyLua Type Definitions (v0.11.0: Lua Modding SDK, Combat Mutators, House/Economy/Breeding, Timers, Native SWF Buttons/Toasts/Confirm, Hotkeys, Text/Audio/VFX & Custom Classes)
 -- Add `"workspace.library": ["path/to/ModTheMew/docs/lua_types"]` to `.luarc.json` in VS Code.
 
 -- ============================================================================
@@ -20,6 +20,22 @@
 ---@field ok boolean True when target resolved cleanly in the current binary
 ---@field rva string Hex relative virtual address string
 ---@field detail string Diagnostic detail describing how the target was located or why it failed
+
+---@class MewResolverTypeIds
+---@field House integer Runtime Component TypeID for `House`
+---@field MainMenu integer Runtime Component TypeID for `MainMenu`
+---@field MewDirector integer Runtime Component TypeID for `MewDirector`
+---@field TacticsObject integer Runtime Component TypeID for `TacticsObject`
+---@field TurnControl integer Runtime Component TypeID for `TurnControl`
+---@field Passive integer Runtime Component TypeID for `Passive`
+---@field Status integer Runtime Component TypeID for `Status`
+---@field Level integer Runtime Component TypeID for `Level`
+---@field PauseMenu integer Runtime Component TypeID for `PauseMenu`
+---@field Character integer Runtime Component TypeID for `Character`
+---@field PlayerBrain integer Runtime Component TypeID for `PlayerBrain`
+---@field isV12OrNewer boolean True when running on Mewgenics `v1.2` beta or newer
+---@field sceneCreateMainMenuTakesEntity boolean True when `SceneCreateMainMenu` takes 2 arguments on `v1.2+`
+---@field [string] integer|boolean Additional dynamically resolved Component TypeIDs keyed by short class name
 
 ---@class MewUiButton
 ---@field name string Internal role or button identifier
@@ -76,6 +92,55 @@
 ---@field owner string Owning mod ID
 ---@field injected boolean True once cloned into the live Flash scene
 
+---@class MewOverlayWidgetSpec
+---@field type "heading"|"text"|"button"|"row"|"separator"|"progress"|"input_text"|"combo"|"list"|"checkbox"|string Widget primitive kind
+---@field id? string Optional widget ID reported in action callbacks and form payload keys
+---@field label? string Display label for buttons, inputs, combos, lists, checkboxes, progress bars, or headings/text
+---@field text? string Display text for `heading` and `text` widgets (alias of `label`)
+---@field align? "left"|"center"|"right"|string Optional text alignment for `heading` and `text` widgets
+---@field placeholder? string Placeholder hint text for `input_text`
+---@field overlayText? string Overlay text rendered inside a `progress` bar
+---@field value? string Initial or updated string value for `input_text`
+---@field forceValue? boolean When true, overwrite the live `input_text` buffer even if the spec string matches the previous spec value (useful to clear chat inputs on send)
+---@field clear? boolean Shorthand to clear an `input_text` buffer to `""` on upsert
+---@field muted? boolean Render text with dimmed secondary color when true
+---@field wrap? boolean Enable automatic text wrapping (default `true`)
+---@field enabled? boolean Enable or disable widget interaction (default `true`)
+---@field readOnly? boolean Make an `input_text` widget read-only when true
+---@field accent? boolean Highlight a `button` widget using the panel accent palette
+---@field sameLine? boolean Place this widget on the same horizontal line as the previous widget
+---@field checked? boolean Initial or updated toggle state for `checkbox`
+---@field width? number Optional widget width in logical pixels (`0` for auto)
+---@field height? number Optional widget height in logical pixels (`0` for auto)
+---@field fraction? number Progress fill ratio (`0.0`..`1.0`) for `progress`
+---@field spacing? number Horizontal spacing in pixels between child widgets inside a `row` (default `8`)
+---@field maxLen? integer Maximum input buffer length for `input_text` (`16`..`4096`, default `256`)
+---@field selectedIndex? integer 0-based selected item index for `combo` and `list`
+---@field color? string Optional `#RRGGBB` or `#RRGGBBAA` hex color override
+---@field items? string[] Option labels for `combo` and `list` widgets
+---@field widgets? MewOverlayWidgetSpec[] Child widgets laid out horizontally inside a `row` container
+---@field children? MewOverlayWidgetSpec[] Alias of `widgets` for child widgets inside a `row` container
+
+---@class MewOverlayPanelSpec
+---@field title? string Optional panel title text
+---@field anchor? "top_center"|"center"|"top_left"|"top_right"|"bottom_center"|"bottom_left"|"bottom_right"|"free"|string Viewport anchor position (default `"center"`)
+---@field offsetX? number Horizontal pixel offset from the anchor position (default `0`)
+---@field offsetY? number Vertical pixel offset from the anchor position (default `0`)
+---@field width? number Panel width in logical pixels (default `420`)
+---@field height? number Panel height in logical pixels (`0` for auto-fit height)
+---@field visible? boolean Panel visibility (`true` by default; passing `true` re-shows a hidden or closed panel)
+---@field draggable? boolean Allow dragging the panel (defaults to `true` when `anchor == "free"`)
+---@field closable? boolean Show a title-bar close button that fires the `"__close__"` action (default `false`)
+---@field titleBar? boolean Render a title bar (defaults to `true` when `title` is non-empty)
+---@field dimBackground? boolean Render a dimmed backdrop behind the panel when true (default `false`)
+---@field modal? boolean Block underlying game clicks outside the panel when true (defaults to `dimBackground`)
+---@field theme? "parchment"|"dark"|string Visual panel theme (`"parchment"` default, or `"dark"` charcoal backdrop with crisp light text)
+---@field darkTheme? boolean Alias for `theme = "dark"`
+---@field focusWidget? string Optional `input_text` widget ID to focus automatically after upsert
+---@field renderer? "swf"|"imgui"|string Panel renderer (`"swf"` default for player UI; `"imgui"` reserved for developer tools)
+---@field accentKind? integer Accent stripe style (`0`=none, `1`=gold, `2`=crimson, `3`=blue; default `0`)
+---@field widgets? MewOverlayWidgetSpec[] Ordered list of widgets rendered inside the panel body
+
 ---@class MewHotkeyInfo
 ---@field id integer Handle returned by `mew.input.onKey`
 ---@field spec string Key combination (for example, `"Ctrl+Shift+D"`, `"F6"`)
@@ -100,6 +165,8 @@
 ---@field libido number Breeding libido trait value
 ---@field sexuality number Sexuality preference trait value
 ---@field aggression number Cattery aggression trait value
+---@field voice string Voice pack identifier
+---@field voicePitch number Voice pitch multiplier
 ---@field attack string Non-default basic attack GON name (or `""`)
 ---@field spell0 string Active ability slot 1 GON name
 ---@field spell1 string Active ability slot 2 GON name
@@ -190,7 +257,7 @@
 ---@class MewLiveCat
 ---@field catId number Unique save cat ID (`CatData` database key)
 ---@field name string Cat display name
----@field gender string Gender label
+---@field gender integer Raw engine sex/gender enum (`0`=Male, `1`=Female, `2`=Neutral)
 ---@field level integer Current cat level
 ---@field className string Equipped class collar name
 ---@field hp integer Current hit points
@@ -198,6 +265,10 @@
 ---@field isRetired boolean True if cat is retired
 ---@field isDonated boolean True if cat was donated
 ---@field onAdventure boolean True if cat is currently on an adventure
+---@field flags number Raw 64-bit `CatData` status bitmask
+---@field noBreed boolean True when breeding is blocked for this cat
+---@field voice string Voice pack identifier
+---@field voicePitch number Voice pitch multiplier
 ---@field attack string Non-default basic attack GON name (or `""`)
 ---@field spell0 string Active ability slot 1 GON name
 ---@field spell1 string Active ability slot 2 GON name
@@ -208,10 +279,13 @@
 ---@field disorder0 string Disorder/mutation slot 1 GON name
 ---@field disorder1 string Disorder/mutation slot 2 GON name
 ---@field state string Human-readable cattery state name
----@field lifestage string Life stage label (`"Young"`, `"Midage"`, `"Old"`)
+---@field lifestage integer Life stage enum (`0`=Young, `1`=Midage, `2`=Old)
 ---@field birthDay number Campaign day on which the cat was born
 ---@field fertility number Breeding fertility stat value
 ---@field inbreeding number Coefficient of inbreeding (COI)
+---@field libido number Breeding libido trait value
+---@field sexuality number Sexuality preference trait value
+---@field aggression number Cattery aggression trait value
 ---@field str integer Heritable base STR
 ---@field dex integer Heritable base DEX
 ---@field con integer Heritable base CON
@@ -242,6 +316,91 @@
 ---@field total_lck integer Combined total LCK
 ---@field ptr string Hex pointer to in-memory PersistentCharacter/CatData
 
+---@class MewCatVoice
+---@field catId number Unique save cat ID
+---@field name string Cat display name
+---@field voice string Voice pack identifier
+---@field pitch number Voice pitch multiplier
+
+---@class MewCatFlagsOptions
+---@field retired? boolean Set or clear retired flag
+---@field noBreed? boolean Set or clear breeding-protection flag
+---@field starving? boolean Set or clear starving flag
+
+---@class MewCatBreedingOptions
+---@field fertility? number Breeding fertility stat value
+---@field libido? number Breeding libido trait value
+---@field sexuality? number Sexuality preference trait value
+---@field aggression? number Cattery aggression trait value
+---@field inbreeding? number Coefficient of inbreeding clamped to `0.0..1.0`
+---@field noBreed? boolean Set or clear breeding-protection flag
+
+---@class MewInventoryItem
+---@field name string Item GON identifier
+---@field bucket "backpack"|"storage"|"trash"|"butchstorage"|"equipped"|string Inventory container name (`"butchstorage"` is available on Mewgenics `v1.2+`)
+---@field ptr string Hex pointer to inventory list node
+
+---@class MewInventoryState
+---@field available boolean True when live adventure inventory is readable
+---@field inventoryPtr string Hex pointer to live `Inventory*`
+---@field adventureCoins integer Current adventure coin count
+---@field adventureFood integer Current adventure food count
+---@field adventureBoxes integer Current adventure box count
+---@field backpackCount integer Item count in the backpack bucket
+---@field storageCount integer Item count in the storage bucket
+---@field trashCount integer Item count in the trash bucket
+---@field butchStorageCount integer Item count in the `v1.2` `butchstorage` bucket (`0` on `v1.1`)
+---@field equippedCount integer Item count in the equipped bucket
+---@field totalCount integer Total item count across all inventory buckets
+---@field isV12 boolean True when running on Mewgenics `v1.2` or newer
+
+---@class MewShopItem
+---@field index integer 1-based slot index accepted by `mew.shop.setCost` and `mew.shop.setStock`
+---@field ptr string Hex pointer to live `ShopItem*`
+---@field type integer Engine shop item category enum
+---@field engineIndex integer Internal shop slot index
+---@field cost integer Purchase coin cost
+---@field stock integer Remaining stock count
+---@field itemId string Item GON identifier
+---@field title string Localized display title
+---@field mandatory boolean True when purchase is mandatory
+---@field allowDupes boolean True when duplicate purchases are allowed
+
+---@class MewShopState
+---@field isOpen boolean True when a shop screen is currently open
+---@field shopPtr string Hex pointer to active `Shop*`
+---@field isHouseShop boolean True when shop is inside the House
+---@field canSteal boolean True when stealing is permitted in this shop
+---@field isTreasure boolean True when shop is a treasure selection screen
+---@field treasureComplete boolean True when treasure selection has completed
+---@field stealCount integer Number of stolen items recorded in this shop
+---@field advantage number Shop roll or pricing advantage modifier
+---@field pickCount integer Remaining item pick count
+---@field itemCount integer Number of items stocked in the shop
+
+---@class MewLevelUpOption
+---@field index integer 1-based option index accepted by `mew.levelup.setOptionFullHeal`
+---@field ptr string Hex pointer to live `LevelUpOption*`
+---@field kind integer Option type enum
+---@field title string Option display title
+---@field label string Option subtitle or label text
+---@field description string Option description text
+---@field data string Ability, passive, or stat GON identifier
+---@field intData integer Associated numeric parameter
+---@field fullHeal boolean True when selecting this option grants a full heal
+
+---@class MewLevelUpState
+---@field isOpen boolean True when a level-up screen is currently open
+---@field screenPtr string Hex pointer to active `LevelUpScreen*`
+---@field catDataPtr string Hex pointer to leveling `CatData*`
+---@field catName string Display name of the leveling cat
+---@field isMulticlass boolean True when multiclass drafting is active
+---@field rerolls integer Remaining level-up rerolls
+---@field maxRerolls integer Maximum level-up rerolls allowed
+---@field chosen boolean True once an option has been selected
+---@field statMultiplier integer Stat upgrade multiplier
+---@field optionCount integer Number of options currently offered
+
 ---@class MewCombatFighter
 ---@field name string Unit display name
 ---@field ptr string Hex pointer to live Character*
@@ -251,6 +410,11 @@
 ---@field lives integer Remaining extra lives
 ---@field isDead boolean True when the unit is dead
 ---@field isPlayer boolean True when controlled by the player side
+---@field countAsDead boolean True when the unit counts as dead for battle checks
+---@field possiblyReviving boolean True when the unit is in a pending-revive state
+---@field passivesDead boolean True when the unit's passives are treated as dead
+---@field diedToDamage boolean True when death resulted from incoming damage
+---@field isSummon boolean True when the unit is a summon
 ---@field type string Engine character type identifier
 ---@field isEnemy boolean True when hostile to player units
 ---@field isCat boolean True when unit is a cat character
@@ -275,13 +439,27 @@
 ---@field buffedInt integer Effective Intelligence after active buffs/debuffs
 ---@field buffedSpd integer Effective Speed after active buffs/debuffs
 ---@field baseMovement integer Base movement points per turn
+---@field baseMove integer Alias of `baseMovement`
 ---@field initiative integer Turn-order initiative value
 ---@field manaRegen integer Mana regenerated per turn
 ---@field hpRegen integer Hit points regenerated per turn
 ---@field maxMana integer Maximum mana capacity
----@field critChance number Critical hit probability (`0.0`..`1.0`)
+---@field critChance integer Base critical hit chance
+---@field basicMovesUsed integer Number of basic moves used this turn
+---@field spellsUsed integer Number of spells cast this turn
 ---@field isChampion boolean True when enemy is flagged as a Champion
 ---@field isElite boolean True when enemy is flagged as an Elite
+
+---@class MewPassiveInfo
+---@field ptr string Hex pointer to native Passive or Status component
+---@field name string Passive or status GON definition name
+---@field typeName string Clean demangled component type name
+---@field stacks integer Active stack count
+---@field priority integer Execution priority
+---@field equipmentId number Source equipment ID (`-1` if not granted by equipment)
+---@field isStatus boolean True when component is a Status
+---@field isPassive boolean True when component is a Passive
+---@field pendingRemoval boolean True when scheduled for removal
 
 ---@class MewComponentInspection
 ---@field ptr string Hex pointer to ECS Component*
@@ -304,7 +482,7 @@
 ---@class MewCatDataInspection
 ---@field ptr string Hex pointer to CatData*
 ---@field saveId string Decimal save ID or `"~0ULL"` for session clones
----@field isClone boolean True when spawned as a non-persistent session clone (VS/Co-op)
+---@field isClone boolean True when spawned as a non-persistent session clone
 ---@field flags number Raw 64-bit `CatData` status bitmask
 ---@field level integer Current cat level
 ---@field collar string Equipped class collar name
@@ -319,8 +497,21 @@
 ---@field shield? integer Current normal shield points
 ---@field divineShield? integer Current divine shield stack count
 ---@field dead boolean True when character is dead
+---@field countAsDead boolean True when character counts as dead for battle resolution
+---@field possiblyReviving boolean True when character is in a pending-revive state
+---@field passivesDead boolean True when character passives are deactivated by death
+---@field diedToDamage boolean True when death resulted from incoming damage
 ---@field isPlayer? boolean True when player-side cat
 ---@field isSummon? boolean True when character is a summoned unit
+---@field isChampion boolean True when enemy is flagged as a Champion
+---@field isElite boolean True when enemy is flagged as an Elite
+---@field baseMove integer Base movement points per turn
+---@field initiative integer Turn-order initiative value
+---@field manaRegen integer Mana regenerated per turn
+---@field hpRegen integer Hit points regenerated per turn
+---@field critChance integer Base critical hit chance
+---@field basicMovesUsed integer Number of basic moves used this turn
+---@field spellsUsed integer Number of spells cast this turn
 ---@field type? string Character type classification string
 ---@field faction integer Effective combat faction ID (`1`=allies/P1, `2`=enemies/P2)
 ---@field brainFaction? integer AI brain faction ID
@@ -345,6 +536,8 @@
 ---@field passives MewComponentInspection[] Active non-deleted passive components on this character
 ---@field components MewComponentInspection[] All live ECS components on owning Entity*
 
+---@alias MewCombatInspect MewCharacterInspection
+
 ---@class MewImmediateSpawnResult
 ---@field ok boolean True when unit spawned cleanly onto the board
 ---@field ptr string Hex pointer to spawned Character*
@@ -360,124 +553,8 @@
 ---@field statRecompute integer Total stat recomputation hook invocations
 ---@field turnStart integer Total turn-start hook invocations
 
----@class MewVsHookCounts
----@field beginTurn integer Total `combat.beginTurn` hooks observed
----@field endTurn integer Total `combat.endTurn` hooks observed
----@field ability integer Total `combat.abilityTrigger` hooks observed
----@field enqueueAction integer Total `combat.enqueueAction` hooks observed
----@field canceled integer Total VS actions canceled by prefix handlers
-
----@class MewVsMatchState
----@field active boolean True while a VS arena match is running
----@field matchOver boolean True once a VS match winner (or draw) has been resolved
----@field isFrozen boolean True when post-KO turn scheduling and status upkeep are halted
----@field isClearedIdle boolean True when standalone ClearArena() left 0 combatants on the board
----@field shouldHaltTurns? boolean True whenever TurnControl turn scheduling is paused (isFrozen or isClearedIdle)
----@field mode string `"hotseat"`, `"online_host"`, `"online_client"`, `"online_join"`, or `"tournament_ai"`
----@field arenaPreset? string Active symmetric VS arena preset ID (`"open_pit"`, `"four_pillars"`, `"twin_bridges"`, `"default"`)
----@field arena? string Alias of `arenaPreset`
----@field p1Count integer Initial number of P1 cats spawned
----@field p2Count integer Initial number of P2 cats spawned
----@field p1Alive integer Currently living P1 cats
----@field p2Alive integer Currently living P2 cats
----@field winnerTeam integer `0`=ongoing, `1`=P1, `2`=P2, `3`=draw
----@field roundCount integer Number of completed VS rounds
----@field humanP2 boolean True when P2 cats use human `PlayerBrain` control
----@field tournamentAi boolean True when both squads use AI `GenericBrain` control
----@field autoEnd boolean True when victory automatically exits the battle scene
----@field localFaction? integer Faction owned by the local client in online VS (`1` or `2`)
----@field summary? string Human-readable one-line match state summary
-
----@class MewMenuState
----@field installed boolean True when `InGameMenu` hooks have been initialized
----@field hooksOk boolean True when all required menu scene hooks resolved cleanly
----@field inVsBattle boolean True when inside a ModTheMew zero-`-dev_mode` VS Battle scene
----@field originScene string Suspended origin scene (`"MainMenu"`, `"House"`, or `""`)
----@field titleButtonInjected boolean True once native `"VERSUS / CO-OP"` button is live on Title Screen
----@field houseButtonInjected boolean True once native `"GAUNTLET / MP"` button is live on House Screen
----@field pauseButtonInjected boolean True once native `"VERSUS / CO-OP"` / `"LEAVE VS MATCH"` button was configured on Pause Menu
----@field activeScene string Active foreground scene (`"MainMenu"`, `"House"`, `"Battle"`, etc.)
----@field hasDirector boolean True once `MewDirector` has been captured
----@field lastError? string Last scene launcher error string (empty when clean)
-
----@class MewArenaLayoutResult
----@field ok boolean True when arena layout applied successfully
----@field preset string Applied arena preset ID
----@field arena string Alias of `preset`
----@field presetId? string Canonical preset identifier
----@field boardWidth integer Active tactical board width in tiles
----@field boardHeight integer Active tactical board height in tiles
----@field propsCleared integer Number of default props removed before layout generation
----@field coverSpawned integer Number of symmetric cover obstacles spawned
----@field summary string Human-readable summary of applied layout
-
----@class MewBoardUnitSyncState
----@field saveId string Decimal save ID or `"~0ULL"` for session clones
----@field name string Combatant display name
----@field faction integer Combat faction ID (`1`=P1, `2`=P2)
----@field hp integer Current hit points
----@field maxHp integer Maximum hit points
----@field shield? integer Current shield value
----@field dead boolean True when unit is dead
----@field tileX integer Tile X coordinate
----@field tileY integer Tile Y coordinate
----@field facingX integer Facing X delta (`-1`, `0`, or `1`)
----@field facingY integer Facing Y delta (`-1`, `0`, or `1`)
-
----@class MewBoardSnapshot
----@field turnNumber integer Snapshot turn sequence number
----@field boardHash string 16-char uppercase FNV-1a hex board hash
----@field rngHash string 16-char uppercase FNV-1a hex digest of the combat RNG state
----@field rngState? integer[]|string[] 8-word combat xoshiro256 RNG state
----@field units MewBoardUnitSyncState[] Deterministically sorted combatant sync states
-
----@class MewBoardDiff
----@field inSync boolean True when boardHash, rngHash, and all units match
----@field rngMismatch boolean True when the combat RNG hash differs from the host snapshot
----@field boardHashMismatch boolean True when computed FNV-1a board hash differs
----@field unitCountMismatch boolean True when local and host combatant counts differ
----@field driftedUnitCount integer Number of units with one or more mismatched fields
----@field diffs string[] Human-readable list of drifted unit or RNG fields
----@field summary string One-line diff status summary
-
----@class MewBoardCorrectionResult
----@field applied boolean True when host snapshot state was written to live memory
----@field unitsCorrected integer Number of units whose HP, shield, tile, or facing was corrected
----@field rngRestored boolean True when combat RNG state was overwritten from the host snapshot
----@field hashBefore string Local board hash prior to applying host correction
----@field hashAfter string Local board hash after applying host correction
----@field targetHash string Authoritative host board hash target
----@field boardConverged? boolean True when `hashAfter == targetHash`
----@field rngConverged? boolean True when local RNG hash matches host RNG hash after restore
----@field converged boolean True when local boardHash and rngHash reconverged to host target
----@field summary string Human-readable reconciliation summary
-
----@class MewPortableAction
----@field actionKind integer Engine `TurnAction` kind (`2`=Ability/Move, `3`=EndTurn)
----@field slotKind integer -1=none, 0=move, 1=attack, 2=spell, 3=item, 4=endturn, 5=bonus
----@field slotIndex integer 0-based ability slot index within `slotKind` (`-1` if unused)
----@field abilityGonName string Portable ability GON name resolved on the remote actor
----@field actorIndex integer Deterministic combatant index in sorted board order (`-1` if resolved by saveId)
----@field actorSaveId string Actor save ID string or `"~0ULL"`
----@field tileX integer Target tile X coordinate
----@field tileY integer Target tile Y coordinate
----@field orient? integer Packed integer orientation encoding `(orientX, orientY)`
----@field orientX? integer Unpacked orientation X delta
----@field orientY? integer Unpacked orientation Y delta
----@field facingX integer Actor facing X delta at decision time
----@field facingY integer Actor facing Y delta at decision time
----@field rngHashBefore? string Optional pre-action combat RNG hash for drift detection
----@field boardHashBefore? string Optional pre-action board hash for drift detection
-
----@class MewParsedCatBlob
----@field saveId string Decimal save ID or `"~0ULL"`
----@field catId number Numeric save ID (or `-1` for clones exceeding 32-bit range)
----@field name string Cat display name embedded in the `MTMC` envelope
----@field size integer Raw LZ4 v19 CatData payload length in bytes
----@field blobHex string Uppercase hex encoding of the raw CatData payload
-
 -- ============================================================================
--- EventBus Payload Classes (v0.5.0 Combat, VS, Net & Campaign Hooks)
+-- EventBus Payload Classes (Combat, Campaign, House & UI Hooks)
 -- ============================================================================
 
 ---@class HookEventBase
@@ -660,52 +737,6 @@
 ---@field boardHash? string Final 16-char FNV-1a board hash
 ---@field rngHash? string Final 16-char combat RNG hash
 
----@class VsMatchLifecycleEvent : HookEventBase
----@field mode string VS match mode (`"hotseat"`, `"online_host"`, `"online_client"`, `"tournament_ai"`)
----@field arenaPreset? string Active symmetric arena preset ID
----@field p1Count integer Initial P1 squad count
----@field p2Count integer Initial P2 squad count
----@field p1Alive integer Surviving P1 cats
----@field p2Alive integer Surviving P2 cats
----@field winnerTeam? integer `0`=ongoing, `1`=P1, `2`=P2, `3`=draw
----@field matchOver? boolean True when match has finished
----@field winnerLabel? string Display label of the winning team
----@field roundCount? integer Number of completed rounds
----@field humanP2? boolean True when P2 uses human `PlayerBrain` control
----@field tournamentAi? boolean True when both squads use AI `GenericBrain` control
-
----@class VsLobbyLaunchEvent : HookEventBase
----@field mode string Selected lobby launch mode (`"hotseat"`, `"online_host"`, `"online_join"`, `"tournament_ai"`)
----@field roomCode string 4-character relay room code (empty in offline modes)
----@field seat integer Assigned local seat index (`1`..`4`)
----@field isHost boolean True when local player is the match host
----@field arena string Selected symmetric arena preset ID
----@field serverUrl string Configured matchmaker server URL
----@field p1 number[] Selected P1 save cat IDs
----@field p2 number[] Selected P2 save cat IDs
-
----@class NetP2pPacketEvent : HookEventBase
----@field senderSteamId string Hex SteamID64 (`"0x..."`)
----@field remote string Sender endpoint (`"steam:0x..."` or `"tcp"`)
----@field channel integer Steam networking channel
----@field size integer Packet byte length
----@field payload string UTF-8 decoded packet text
----@field rawHex string Uppercase hex of raw packet bytes
-
----@class NetConnectionEvent : HookEventBase
----@field kind "connected"|"disconnected"|string Connection lifecycle state (`"connected"` or `"disconnected"`)
----@field type string Wire message type (empty on lifecycle events)
----@field payload string Optional connection detail
----@field remote string Remote endpoint ("ip:port")
-
----@class NetMessageEvent : HookEventBase
----@field kind "message"|string Always `"message"` for framed network messages
----@field type string Application message type (for example, "VS_HELLO", "VS_ACTION")
----@field payload string UTF-8 framed payload
----@field remote string Sender endpoint ("ip:port")
----@field isBinary? boolean True when delivered via typed binary framing
----@field rawHex? string Uppercase hex of raw payload bytes
-
 ---@class HousePassDayEvent : HookEventBase
 ---@field housePtr? string Hex pointer to live `House*`
 ---@field day? integer Current campaign day
@@ -854,6 +885,50 @@
 ---@field mewsicPtr string Hex pointer to `MewsicController*`
 ---@field fadeSeconds number Crossfade duration in seconds
 
+---@class BattleEndEvent : HookEventBase
+---@field character string Hex pointer to `Character*`
+---@field charPtr string Alias of `character`
+---@field characterName string Character display name
+---@field name string Alias of `characterName`
+---@field faction integer Character combat faction ID (`1`=allies/P1, `2`=enemies/P2)
+---@field won boolean Mutable in prefix: true when this unit's side won the battle
+
+---@class WaveClearedEvent : HookEventBase
+---@field levelPtr string Hex pointer to `Level*`
+---@field cleared? boolean Mutable in prefix and postfix: override whether the combat wave is cleared
+
+---@class CatsDeadEvent : HookEventBase
+---@field levelPtr string Hex pointer to `Level*`
+---@field allDead? boolean Mutable in prefix and postfix: override whether all player cats are dead
+
+---@class AdventureRemoveCatEvent : HookEventBase
+---@field boxPtr string Hex pointer to `ButchBox*`
+---@field houseCatPtr string Hex pointer to `HouseCat*` being removed
+---@field slotCount integer Occupied departure box slot count before removal
+---@field removed boolean Postfix result: true when the cat was removed
+
+---@class HouseSaveLoadEvent : HookEventBase
+---@field housePtr string Hex pointer to live `House*`
+---@field savePtr string Hex pointer to `MewSaveFile*`
+---@field currentDay integer Current campaign day
+
+---@class SaveOpenEvent : HookEventBase
+---@field savePtr string Hex pointer to `MewSaveFile*`
+---@field filename string Path or filename of the `.sav` database being opened or created
+
+---@class CombatMenuShowEvent : HookEventBase
+---@field menuPtr string Hex pointer to `CombatMenu*`
+---@field character string Hex pointer to active `Character*`
+---@field charPtr string Alias of `character`
+---@field characterName string Active character display name
+
+---@class CombatMenuHideEvent : HookEventBase
+---@field menuPtr string Hex pointer to `CombatMenu*`
+
+---@class YesNoPromptEvent : HookEventBase
+---@field promptKey string Prompt localization key or message text
+---@field scenePtr string Hex pointer to parent `Scene*`
+
 ---@alias MewEventName
 ---| "combat.nextTurn"
 ---| "combat.beginTurn"
@@ -877,22 +952,20 @@
 ---| "combat.corpsePop"
 ---| "combat.spawnCharacter"
 ---| "combat.fightEnd"
----| "vs.matchStarted"
----| "vs.matchEnded"
----| "vs.lobby_launch"
----| "net.connected"
----| "net.disconnected"
----| "net.message"
----| "net.p2p"
+---| "combat.battleEnd"
+---| "combat.waveCleared"
+---| "combat.catsDead"
 ---| "house.passDay"
 ---| "house.beginDay"
 ---| "house.endDay"
----| "house.gauntletButtonClicked"
+---| "house.save"
+---| "house.load"
 ---| "cat.mutate"
 ---| "inventory.itemAdded"
 ---| "classes.registered"
 ---| "classes.missingModDetected"
 ---| "adventureBox.placeCat"
+---| "adventure.removeCat"
 ---| "adventureBox.depart"
 ---| "map.enterNode"
 ---| "shop.open"
@@ -904,12 +977,16 @@
 ---| "worldEvent.setupOptions"
 ---| "worldEvent.doResult"
 ---| "worldEvent.chooseOption"
+---| "save.open"
 ---| "save.beforeSave"
 ---| "save.afterSave"
 ---| "save.afterLoad"
 ---| "ui.sceneChanged"
 ---| "ui.tooltip"
 ---| "ui.toast"
+---| "ui.combatMenuShow"
+---| "ui.combatMenuHide"
+---| "ui.yesNoPrompt"
 ---| "text.languageChanged"
 ---| "audio.nextSong"
 ---| "audio.playSfx"
@@ -1006,19 +1083,26 @@ function mod.include(relPath) end
 ---@overload fun(eventName: "combat.corpsePop", fn: fun(ctx: CorpsePopEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "combat.spawnCharacter", fn: fun(ctx: SpawnCharacterEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "combat.fightEnd", fn: fun(ctx: FightEndEvent): boolean|nil, priority?: integer): integer
----@overload fun(eventName: "net.connected", fn: fun(ctx: NetConnectionEvent): boolean|nil, priority?: integer): integer
----@overload fun(eventName: "net.disconnected", fn: fun(ctx: NetConnectionEvent): boolean|nil, priority?: integer): integer
----@overload fun(eventName: "net.message", fn: fun(ctx: NetMessageEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.battleEnd", fn: fun(ctx: BattleEndEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.waveCleared", fn: fun(ctx: WaveClearedEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.catsDead", fn: fun(ctx: CatsDeadEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "house.passDay", fn: fun(ctx: HousePassDayEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "house.save", fn: fun(ctx: HouseSaveLoadEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "house.load", fn: fun(ctx: HouseSaveLoadEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "adventureBox.placeCat", fn: fun(ctx: AdventureBoxEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "adventure.removeCat", fn: fun(ctx: AdventureRemoveCatEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "adventureBox.depart", fn: fun(ctx: AdventureBoxEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "map.enterNode", fn: fun(ctx: MapEnterNodeEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "shop.buyItem", fn: fun(ctx: ShopBuyItemEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "levelUp.selectOption", fn: fun(ctx: LevelUpOptionEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "worldEvent.doResult", fn: fun(ctx: WorldEventChoiceEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "worldEvent.chooseOption", fn: fun(ctx: WorldEventChoiceEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "save.open", fn: fun(ctx: SaveOpenEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "save.beforeSave", fn: fun(ctx: SaveLifecycleEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "ui.sceneChanged", fn: fun(ctx: UiSceneChangedEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuShow", fn: fun(ctx: CombatMenuShowEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuHide", fn: fun(ctx: CombatMenuHideEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.yesNoPrompt", fn: fun(ctx: YesNoPromptEvent): boolean|nil, priority?: integer): integer
 ---@param eventName MewEventName|string EventBus hook name to subscribe to
 ---@param fn fun(ctx: HookEventBase|table): boolean|nil Prefix callback; return `false` or call `ctx.cancel()` to cancel
 ---@param priority? integer Priority order (0-9 framework, 10-49 core, 50-99 libraries, 100+ mods; default 100)
@@ -1042,21 +1126,26 @@ function mod.prefix(eventName, fn, priority) end
 ---@overload fun(eventName: "combat.corpsePop", fn: fun(ctx: CorpsePopEvent), priority?: integer): integer
 ---@overload fun(eventName: "combat.spawnCharacter", fn: fun(ctx: SpawnCharacterEvent), priority?: integer): integer
 ---@overload fun(eventName: "combat.fightEnd", fn: fun(ctx: FightEndEvent), priority?: integer): integer
----@overload fun(eventName: "vs.matchStarted", fn: fun(ctx: VsMatchLifecycleEvent), priority?: integer): integer
----@overload fun(eventName: "vs.matchEnded", fn: fun(ctx: VsMatchLifecycleEvent), priority?: integer): integer
----@overload fun(eventName: "net.connected", fn: fun(ctx: NetConnectionEvent), priority?: integer): integer
----@overload fun(eventName: "net.disconnected", fn: fun(ctx: NetConnectionEvent), priority?: integer): integer
----@overload fun(eventName: "net.message", fn: fun(ctx: NetMessageEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.battleEnd", fn: fun(ctx: BattleEndEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.waveCleared", fn: fun(ctx: WaveClearedEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.catsDead", fn: fun(ctx: CatsDeadEvent), priority?: integer): integer
 ---@overload fun(eventName: "house.passDay", fn: fun(ctx: HousePassDayEvent), priority?: integer): integer
+---@overload fun(eventName: "house.save", fn: fun(ctx: HouseSaveLoadEvent), priority?: integer): integer
+---@overload fun(eventName: "house.load", fn: fun(ctx: HouseSaveLoadEvent), priority?: integer): integer
 ---@overload fun(eventName: "adventureBox.placeCat", fn: fun(ctx: AdventureBoxEvent), priority?: integer): integer
+---@overload fun(eventName: "adventure.removeCat", fn: fun(ctx: AdventureRemoveCatEvent), priority?: integer): integer
 ---@overload fun(eventName: "adventureBox.depart", fn: fun(ctx: AdventureBoxEvent), priority?: integer): integer
 ---@overload fun(eventName: "map.enterNode", fn: fun(ctx: MapEnterNodeEvent), priority?: integer): integer
 ---@overload fun(eventName: "shop.buyItem", fn: fun(ctx: ShopBuyItemEvent), priority?: integer): integer
 ---@overload fun(eventName: "levelUp.selectOption", fn: fun(ctx: LevelUpOptionEvent), priority?: integer): integer
 ---@overload fun(eventName: "worldEvent.doResult", fn: fun(ctx: WorldEventChoiceEvent), priority?: integer): integer
 ---@overload fun(eventName: "worldEvent.chooseOption", fn: fun(ctx: WorldEventChoiceEvent), priority?: integer): integer
+---@overload fun(eventName: "save.open", fn: fun(ctx: SaveOpenEvent), priority?: integer): integer
 ---@overload fun(eventName: "save.afterSave", fn: fun(ctx: SaveLifecycleEvent), priority?: integer): integer
 ---@overload fun(eventName: "ui.sceneChanged", fn: fun(ctx: UiSceneChangedEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuShow", fn: fun(ctx: CombatMenuShowEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuHide", fn: fun(ctx: CombatMenuHideEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.yesNoPrompt", fn: fun(ctx: YesNoPromptEvent), priority?: integer): integer
 ---@param eventName MewEventName|string EventBus hook name to subscribe to
 ---@param fn fun(ctx: HookEventBase|table) Postfix callback executed after the engine operation completes
 ---@param priority? integer Execution priority order (default `100`)
@@ -1090,7 +1179,16 @@ local MewHooksApi = {}
 ---@overload fun(eventName: "combat.removeStatus", fn: fun(ctx: RemoveStatusEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "combat.characterDie", fn: fun(ctx: CharacterDieEvent): boolean|nil, priority?: integer): integer
 ---@overload fun(eventName: "combat.fightEnd", fn: fun(ctx: FightEndEvent): boolean|nil, priority?: integer): integer
----@overload fun(eventName: "net.message", fn: fun(ctx: NetMessageEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.battleEnd", fn: fun(ctx: BattleEndEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.waveCleared", fn: fun(ctx: WaveClearedEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "combat.catsDead", fn: fun(ctx: CatsDeadEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "adventure.removeCat", fn: fun(ctx: AdventureRemoveCatEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "house.save", fn: fun(ctx: HouseSaveLoadEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "house.load", fn: fun(ctx: HouseSaveLoadEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "save.open", fn: fun(ctx: SaveOpenEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuShow", fn: fun(ctx: CombatMenuShowEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuHide", fn: fun(ctx: CombatMenuHideEvent): boolean|nil, priority?: integer): integer
+---@overload fun(eventName: "ui.yesNoPrompt", fn: fun(ctx: YesNoPromptEvent): boolean|nil, priority?: integer): integer
 ---@param eventName MewEventName|string EventBus hook name to subscribe to
 ---@param fn fun(ctx: HookEventBase|table): boolean|nil Prefix callback; return `false` or call `ctx.cancel()` to cancel
 ---@param priority? integer Execution priority order (default `100`)
@@ -1110,11 +1208,16 @@ function MewHooksApi.prefix(eventName, fn, priority) end
 ---@overload fun(eventName: "combat.applyStatus", fn: fun(ctx: ApplyStatusEvent), priority?: integer): integer
 ---@overload fun(eventName: "combat.characterDie", fn: fun(ctx: CharacterDieEvent), priority?: integer): integer
 ---@overload fun(eventName: "combat.fightEnd", fn: fun(ctx: FightEndEvent), priority?: integer): integer
----@overload fun(eventName: "vs.matchStarted", fn: fun(ctx: VsMatchLifecycleEvent), priority?: integer): integer
----@overload fun(eventName: "vs.matchEnded", fn: fun(ctx: VsMatchLifecycleEvent), priority?: integer): integer
----@overload fun(eventName: "net.connected", fn: fun(ctx: NetConnectionEvent), priority?: integer): integer
----@overload fun(eventName: "net.disconnected", fn: fun(ctx: NetConnectionEvent), priority?: integer): integer
----@overload fun(eventName: "net.message", fn: fun(ctx: NetMessageEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.battleEnd", fn: fun(ctx: BattleEndEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.waveCleared", fn: fun(ctx: WaveClearedEvent), priority?: integer): integer
+---@overload fun(eventName: "combat.catsDead", fn: fun(ctx: CatsDeadEvent), priority?: integer): integer
+---@overload fun(eventName: "adventure.removeCat", fn: fun(ctx: AdventureRemoveCatEvent), priority?: integer): integer
+---@overload fun(eventName: "house.save", fn: fun(ctx: HouseSaveLoadEvent), priority?: integer): integer
+---@overload fun(eventName: "house.load", fn: fun(ctx: HouseSaveLoadEvent), priority?: integer): integer
+---@overload fun(eventName: "save.open", fn: fun(ctx: SaveOpenEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuShow", fn: fun(ctx: CombatMenuShowEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.combatMenuHide", fn: fun(ctx: CombatMenuHideEvent), priority?: integer): integer
+---@overload fun(eventName: "ui.yesNoPrompt", fn: fun(ctx: YesNoPromptEvent), priority?: integer): integer
 ---@param eventName MewEventName|string EventBus hook name to subscribe to
 ---@param fn fun(ctx: HookEventBase|table) Postfix callback executed after the engine operation completes
 ---@param priority? integer Execution priority order (default `100`)
@@ -1466,123 +1569,109 @@ function MewCombatApi.combatSpeed() end
 ---@return boolean ok True when applied
 function MewCombatApi.setCombatSpeed(mult) end
 
----@class MewVsApi
-local MewVsApi = {}
+---Return all active cached passive components attached to `nameOrPtr`.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@return MewPassiveInfo[] passives Active passives on this combatant
+function MewCombatApi.passives(nameOrPtr) end
 
----Return the display name of the combatant currently taking their turn as observed by VS turn hooks.
----@return string actorName Active turn-taker name
-function MewVsApi.activeTurnTaker() end
+---Return all active cached aura passive components affecting `nameOrPtr`.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@return MewPassiveInfo[] auras Active auras on this combatant
+function MewCombatApi.auras(nameOrPtr) end
 
----Return true when the current active turn-taker is a player-controlled cat.
----@return boolean isPlayer True if active unit is player-controlled
-function MewVsApi.activeIsPlayer() end
+---Return all active non-deleted status effect components on `nameOrPtr`.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@return MewPassiveInfo[] statuses Active status effects on this combatant
+function MewCombatApi.statuses(nameOrPtr) end
 
----Return diagnostic invocation counters for VS lifecycle and turn-action hooks (`beginTurn`, `endTurn`, `ability`, `enqueueAction`, `canceled`).
----@return MewVsHookCounts counts VS hook counters
-function MewVsApi.counts() end
+---Return the current combat round counter (`0` when outside active combat).
+---@return integer round Current combat round number
+function MewCombatApi.round() end
 
----Silently remove non-static units from the battle board (`TacticsObjectSafeDestroy` + `ComponentDestroy`) after arming `permanent_prevent_loss`.
----@param preserveVsCats? boolean Default false
----@return integer removedCount
-function MewVsApi.clearArena(preserveVsCats) end
+---Return true when the current battle encounter is flagged as an ambush.
+---@return boolean ambush True when the active encounter is an ambush
+function MewCombatApi.isAmbush() end
 
----Clear default arena units, optionally apply a symmetric arena layout (`"open_pit"`, `"four_pillars"`, `"twin_bridges"`), and spawn P1 (`faction=1`) and P2 (`faction=2`) retired-cat squads onto mirrored tiles.
----@param p1Ids integer[]|table Array of P1 save cat IDs, or a structured match config table `{ p1Ids, p2Ids, mode?, arena? }`
----@param p2Ids? integer[] Array of P2 save cat IDs (omitted when `p1Ids` is a match config table)
----@param mode? "hotseat"|"online_host"|"online_client"|"tournament_ai"|string Match mode string (default `"hotseat"`)
----@param arenaName? string Optional symmetric arena preset ID
----@return boolean ok True when match launch succeeded
----@return integer? spawnedTotal Total cats spawned across both squads
-function MewVsApi.startMatch(p1Ids, p2Ids, mode, arenaName) end
-
----List available symmetric VS arena preset IDs (`"open_pit"`, `"four_pillars"`, `"twin_bridges"`, `"default"`, plus custom `arenas/*.lvl`).
----@return string[] presetIds Sorted list of preset IDs
-function MewVsApi.listArenas() end
-
----Select the active symmetric VS arena preset by ID.
----@param presetName string Preset ID (for example `"open_pit"`, `"four_pillars"`, `"twin_bridges"`)
----@return boolean ok True when preset exists and was selected
-function MewVsApi.setArena(presetName) end
-
----Return the currently active symmetric VS arena preset ID.
----@return string presetId
-function MewVsApi.getArena() end
-
----Apply a symmetric VS arena cover/obstacle layout to the active battle board.
----@param presetName? string Defaults to `mew.vs.getArena()`
----@return MewArenaLayoutResult|table result
-function MewVsApi.applyArena(presetName) end
-
----Reload built-in and disk (`arenas/arenas.json` + `arenas/*.lvl`) VS arena presets.
----@return integer presetCount
-function MewVsApi.reloadArenas() end
-
----Re-run the most recent VS arena matchup cleanly.
----@return boolean ok
-function MewVsApi.rematch() end
-
----Reset active VS arena match tracking and locks.
-function MewVsApi.reset() end
-
----Return structured state of the current VS arena match.
----@return MewVsMatchState
-function MewVsApi.state() end
-
----Return true when an active VS match has ended after KO (`winnerTeam ~= 0`) and `TurnControl` turn scheduling is frozen.
----@return boolean isFrozen
-function MewVsApi.isFrozen() end
-
----Return true when standalone `clearArena()` left zero combatants on the board and `TurnControl` is parked idle.
----@return boolean isClearedIdle
-function MewVsApi.isClearedIdle() end
-
----Alias for `mew.vs.clearArena(preserveVsCats)`.
----@param preserveVsCats? boolean Default false
----@return integer removedCount
-function MewVsApi.clear(preserveVsCats) end
-
----Enable or disable human `PlayerBrain` attachment on P2 (`faction=2`) spawned cats.
----@param enabled boolean True to attach human `PlayerBrain` to P2 cats
-function MewVsApi.setHumanP2(enabled) end
-
----Enable or disable AI `GenericBrain` attachment on both squads (for 4v4 Spectator Tournaments).
----@param enabled boolean True to control both teams with AI
-function MewVsApi.setTournamentAi(enabled) end
-
----Enable or disable automatic clean battle completion when one VS team reaches 0 alive cats.
----@param enabled boolean True to auto-exit combat upon KO victory
-function MewVsApi.setAutoEnd(enabled) end
-
----Signal clean battle completion (`Level->signal_win = 1`) without corrupting campaign state.
----@return boolean ok True when victory signal was set
-function MewVsApi.triggerWin() end
-
----Spawn a session-cloned cat directly from a transferred raw LZ4 v19 hex blob.
----@param blobHex string Uppercase hex of raw LZ4 v19 `CatData` blob (or full `MTMC` frame)
----@param name string Display name for the spawned cat clone
+---Spawn a non-unit tactical combat object onto tile `(tileX, tileY)` with optional inline GON overrides.
+---@param defName string Combat object definition name
 ---@param tileX integer Destination tile X coordinate
 ---@param tileY integer Destination tile Y coordinate
----@param faction? integer Combat faction ID (`1`=P1, `2`=P2; default `1`)
----@param faceX? integer Initial facing X delta (default `1` for P1, `-1` for P2)
----@param faceY? integer Initial facing Y delta (default `0`)
----@return MewImmediateSpawnResult|boolean result Spawn result table with `ok` and `ptr`
-function MewVsApi.spawnFromBlob(blobHex, name, tileX, tileY, faction, faceX, faceY) end
+---@param gon? string Optional inline GON text to configure the spawned object
+---@return boolean ok True when spawned cleanly
+---@return string ptrOrError Hex component pointer on success, or error message
+function MewCombatApi.spawnObject(defName, tileX, tileY, gon) end
 
----Rebuild the live `PlayerBrain` combat ability button bar for `charOrHex`.
----@param charOrHex string Character name or `"0x..."` hex pointer
----@return boolean ok True when the ability UI refreshed
-function MewVsApi.refreshAbilityUi(charOrHex) end
+---Safely remove and destroy a live combatant from the turn order and tactical board on the main game thread.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@return boolean ok True when removed cleanly
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewCombatApi.destroyUnit(nameOrPtr) end
 
----Resolve an attached `Ability*` hex pointer on `charOrHex` by GON name.
----@param charOrHex string Character name or `"0x..."` hex pointer
----@param gonName string Ability GON identifier
----@return string|nil abilityHexPtr Hex pointer to matching `Ability*`, or `nil`
-function MewVsApi.findAbility(charOrHex, gonName) end
+---Compute Manhattan grid distance (`|x1 - x2| + |y1 - y2|`) between two tactical board tiles.
+---@param x1 integer First tile X coordinate
+---@param y1 integer First tile Y coordinate
+---@param x2 integer Second tile X coordinate
+---@param y2 integer Second tile Y coordinate
+---@return integer dist Manhattan distance in tiles
+function MewCombatApi.distance(x1, y1, x2, y2) end
 
----Toggle `Level->permanent_prevent_loss` on the active battle board.
----@param enabled boolean True to prevent campaign game-over triggers during VS cleanup
----@return boolean ok True when flag was updated
-function MewVsApi.setPreventLoss(enabled) end
+---Return all combatants along a line ray starting from `(x, y)` stepping by `(dx, dy)` up to `maxRange` tiles.
+---@param x integer Ray origin tile X coordinate
+---@param y integer Ray origin tile Y coordinate
+---@param dx integer Step delta X per tile
+---@param dy integer Step delta Y per tile
+---@param maxRange integer Maximum number of steps along the ray (`0..64`)
+---@return MewCombatFighter[] fighters Combatants found in ray order
+function MewCombatApi.unitsInLine(x, y, dx, dy, maxRange) end
+
+---Return unoccupied board tiles within Manhattan distance `radius` of `(x, y)`, sorted closest-first.
+---@param x integer Center tile X coordinate
+---@param y integer Center tile Y coordinate
+---@param radius integer Maximum Manhattan distance (`0..32`)
+---@return MewVec2i[] tiles Unoccupied board tile coordinates
+function MewCombatApi.emptyTilesNear(x, y, radius) end
+
+---Set a combatant's base critical hit chance value.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param value integer New base critical hit chance
+---@return boolean ok True when written
+function MewCombatApi.setCritChance(nameOrPtr, value) end
+
+---Set a combatant's base turn-order initiative value.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param value integer New initiative value
+---@return boolean ok True when written
+function MewCombatApi.setInitiative(nameOrPtr, value) end
+
+---Set a combatant's base movement points per turn (`>= 0`).
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param value integer New base movement value
+---@return boolean ok True when written
+function MewCombatApi.setBaseMove(nameOrPtr, value) end
+
+---Set a combatant's per-turn mana regeneration value.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param value integer New mana regeneration value
+---@return boolean ok True when written
+function MewCombatApi.setManaRegen(nameOrPtr, value) end
+
+---Set a combatant's per-turn hit point regeneration value.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param value integer New HP regeneration value
+---@return boolean ok True when written
+function MewCombatApi.setHpRegen(nameOrPtr, value) end
+
+---Toggle the Elite enemy flag on a live combatant.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param elite boolean True to mark as Elite, false to clear
+---@return boolean ok True when written
+function MewCombatApi.setElite(nameOrPtr, elite) end
+
+---Toggle the Champion enemy flag on a live combatant.
+---@param nameOrPtr string Character name or `"0x..."` hex pointer
+---@param champion boolean True to mark as Champion, false to clear
+---@return boolean ok True when written
+function MewCombatApi.setChampion(nameOrPtr, champion) end
 
 ---@class MewCatsApi
 local MewCatsApi = {}
@@ -1599,7 +1688,7 @@ function MewCatsApi.count() end
 ---@return MewSaveCat[] cats Array of all save cats
 function MewCatsApi.list() end
 
----Return all living, retired, non-donated, non-trashed cats eligible for VS, Tournament, and Prestige Gauntlet squads.
+---Return all living, retired, non-donated, non-trashed cats from the active `.sav` file.
 ---@return MewSaveCat[] retiredCats Eligible retired cats
 function MewCatsApi.retired() end
 
@@ -1621,9 +1710,119 @@ function MewCatsApi.rawBlobHex(catId) end
 ---@class MewLiveCatsApi
 local MewLiveCatsApi = {}
 
----Read all cats currently loaded in live game memory (`CatDB`), including base, bonus, injury, and total stats.
+---Read all cats currently loaded in live game memory (`CatDB`), including base, bonus, injury, total stats, voice, and breeding traits.
 ---@return MewLiveCat[] liveCats Array of in-memory cat snapshots
 function MewLiveCatsApi.list() end
+
+---Return the total number of cats currently loaded in live memory (`CatDB`).
+---@return integer count Total live cats
+function MewLiveCatsApi.count() end
+
+---Look up a single live cat in memory by its numeric `catId`, returning `nil` if not found.
+---@param catId integer Save / `CatData` cat ID
+---@return MewLiveCat|nil cat Live cat snapshot, or `nil` if absent
+function MewLiveCatsApi.get(catId) end
+
+---Find the first live cat matching `name` (case-insensitive), returning `nil` if not found.
+---@param name string Cat display name
+---@return MewLiveCat|nil cat Live cat snapshot, or `nil` if absent
+function MewLiveCatsApi.byName(name) end
+
+---Return all living, retired, non-donated, non-trashed cats currently loaded in live memory.
+---@return MewLiveCat[] retiredCats Eligible retired live cats
+function MewLiveCatsApi.retired() end
+
+---Return all live cats currently in the active adventure party.
+---@return MewLiveCat[] partyCats Active party live cats
+function MewLiveCatsApi.party() end
+
+---Read a live cat's voice pack identifier and pitch multiplier.
+---@param catId integer Save / `CatData` cat ID
+---@return MewCatVoice|nil voiceInfo Cat voice details, or `nil` when unresolved
+---@return string|nil errorOrNil Error detail when the cat cannot be resolved
+function MewLiveCatsApi.getVoice(catId) end
+
+---Update a live cat's voice pack identifier and optional pitch multiplier (`0.1..5.0`) safely via engine string assignment.
+---@param catId integer Save / `CatData` cat ID
+---@param voice string|nil New voice pack identifier (pass `""` or `nil` to update pitch only)
+---@param pitch? number Optional pitch multiplier clamped to `0.1..5.0`
+---@return boolean ok True when updated
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setVoice(catId, voice, pitch) end
+
+---Write one of a live cat's 7 heritable base stats (`str..lck` or `0..6`, clamped to `0..99`).
+---@param catId integer Save / `CatData` cat ID
+---@param stat "str"|"dex"|"con"|"int"|"spd"|"cha"|"lck"|integer Stat name or 0-based index (`0..6`)
+---@param value integer New base stat value (`0..99`)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setBaseStat(catId, stat, value) end
+
+---Write one of a live cat's 7 bonus stat modifiers (`str..lck` or `0..6`, range `-99..99`).
+---@param catId integer Save / `CatData` cat ID
+---@param stat "str"|"dex"|"con"|"int"|"spd"|"cha"|"lck"|integer Stat name or 0-based index (`0..6`)
+---@param value integer New bonus stat modifier (`-99..99`)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setBonusStat(catId, stat, value) end
+
+---Set a live cat's level (`1..999`).
+---@param catId integer Save / `CatData` cat ID
+---@param level integer New cat level (`1..999`)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setLevel(catId, level) end
+
+---Assign a live cat's equipped class/collar name safely via engine string assignment.
+---@param catId integer Save / `CatData` cat ID
+---@param className string Class collar GON name (for example `"Fighter"`, `"Mage"`, `"Collarless"`)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setClass(catId, className) end
+
+---Rename a live cat in memory (up to 64 characters) safely via engine wide-string assignment.
+---@param catId integer Save / `CatData` cat ID
+---@param name string New cat display name (`1..64` chars)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setName(catId, name) end
+
+---Set a live cat's life stage (`0` / `"Young"`, `1` / `"Midage"`, or `2` / `"Old"`).
+---@param catId integer Save / `CatData` cat ID
+---@param stage 0|1|2|"Young"|"Midage"|"Old"|integer|string Numeric stage (`0..2`) or stage label
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setLifestage(catId, stage) end
+
+---Update selected status flags (`retired`, `noBreed`, `starving`) on a live cat.
+---@param catId integer Save / `CatData` cat ID
+---@param opts MewCatFlagsOptions Table of boolean flags to set or clear
+---@return boolean ok True when updated
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setFlags(catId, opts) end
+
+---Update breeding trait values (`fertility`, `libido`, `sexuality`, `aggression`, `inbreeding`, `noBreed`) on a live cat.
+---@param catId integer Save / `CatData` cat ID
+---@param opts MewCatBreedingOptions Table of breeding fields to update
+---@return boolean ok True when updated
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setBreeding(catId, opts) end
+
+---Assign a live cat's active spell slot (`0..3`) to `abilityName` safely via engine string assignment.
+---@param catId integer Save / `CatData` cat ID
+---@param slot integer 0-based spell slot (`0..3`)
+---@param ability string Ability GON name (or `""` to clear)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setSpell(catId, slot, ability) end
+
+---Assign a live cat's passive slot (`0..1`) to `passiveName` safely via engine string assignment.
+---@param catId integer Save / `CatData` cat ID
+---@param slot integer 0-based passive slot (`0..1`)
+---@param passive string Passive GON name (or `""` to clear)
+---@return boolean ok True when written
+---@return string errorOrEmpty Empty string on success, or error detail
+function MewLiveCatsApi.setPassive(catId, slot, passive) end
 
 ---Safely apply a capped (`delta` in `{-1, +1}`) breeding-inheritable Prestige base-stat boost (clamped `[1..20]`) to a living retired cat strictly while in the `"House"` scene. Automatically backs up the active `.sav` into `mod_storage/backups/` before mutating memory and aborts if backup fails.
 ---@param catId integer SQLite / CatData save ID of the living retired cat
@@ -1638,514 +1837,11 @@ function MewLiveCatsApi.applyPrestigeBoost(catId, statNameOrIndex, delta) end
 ---@return boolean ok, string message, string backupPath
 function MewLiveCatsApi.clearInjuryStat(catId, statNameOrIndex) end
 
----@class MewRngApi
-local MewRngApi = {}
-
----Read the 4 64-bit state words (`s0..s3`) of the active combat xoshiro256 RNG as 16-char uppercase hex strings, or `nil` if unavailable.
----@return string[]|nil words 4-element array of 16-char hex strings, or `nil`
-function MewRngApi.get() end
-
----Overwrite the 4 64-bit state words of the combat xoshiro256 RNG to synchronize deterministic multiplayer rolls.
----@param h0 string 64-bit hex word 0
----@param h1 string 64-bit hex word 1
----@param h2 string 64-bit hex word 2
----@param h3 string 64-bit hex word 3
----@return boolean ok True when all 4 hex words parsed and wrote cleanly
-function MewRngApi.set(h0, h1, h2, h3) end
-
----Compute a 16-character uppercase FNV-1a hex hash of the current combat RNG state for drift comparison.
----@return string hexHash 16-char uppercase hex RNG digest
-function MewRngApi.hash() end
-
----Enable or disable automatic combat RNG snapshot/restore around non-gameplay dynamic tooltip evaluations.
----@param enabled boolean True to isolate speculative RNG reads
-function MewRngApi.setIsolation(enabled) end
-
----Return true when tooltip RNG isolation is currently enabled.
----@return boolean enabled Isolation state
-function MewRngApi.getIsolation() end
-
----Return the total number of times tooltip RNG isolation rolled back a speculative state mutation.
----@return integer count Cumulative RNG restore count
-function MewRngApi.restoredCount() end
-
----@class MewSyncApi
-local MewSyncApi = {}
-
----Compute a deterministic pointer-free FNV-1a board hash across all live real combatants (sorted by identity, HP, tile, facing).
----@return string hexHash 16-char uppercase FNV-1a hex digest
----@return integer combatantCount Number of combatants included in the hash
-function MewSyncApi.boardHash() end
-
----Enable or disable aim-preview RNG isolation so mouse hover previews cannot advance combat RNG during multiplayer matches.
----@param enabled boolean True to guard aim previews
-function MewSyncApi.setAimIsolation(enabled) end
-
----Return true when aim-preview RNG isolation is currently enabled.
----@return boolean enabled Aim isolation state
-function MewSyncApi.getAimIsolation() end
-
----Return the total number of times the aim-preview guard restored mutated RNG state.
----@return integer count Cumulative aim-guard restore count
-function MewSyncApi.aimRestoredCount() end
-
----Lock or unlock local player input for a specific combatant (used in Co-op and Online VS to prevent acting on remote-owned cats).
----@param nameOrPtr string Character name or `"0x..."` hex pointer
----@param locked boolean True to block local actions on this unit
-function MewSyncApi.setControlLock(nameOrPtr, locked) end
-
----Return true when local player control is currently locked for `nameOrPtr`.
----@param nameOrPtr string Character name or `"0x..."` hex pointer
----@return boolean locked Control lock state
-function MewSyncApi.isControlLocked(nameOrPtr) end
-
----Clear all per-unit combat control locks and pending injected action queues.
-function MewSyncApi.resetLocks() end
-
----Globally lock or unlock local `PlayerBrain` / `CombatMenu` turn input (`SyncEngine.LocalTurnLocked`).
----@param locked boolean True to lock local turn input globally
----@return boolean isLocked Updated global turn-lock state
-function MewSyncApi.setTurnLock(locked) end
-
----Return true when local `PlayerBrain` / `CombatMenu` turn input is globally locked.
----@return boolean isLocked Current global turn-lock state
-function MewSyncApi.getTurnLock() end
-
----Queue a low-level `TurnAction` for `nameOrPtr` to execute on its next turn action poll. Prefer `mew.sync.injectPortableAction` for cross-machine multiplayer sync.
----@param nameOrPtr string Target character name or `"0x..."` hex pointer
----@param kind integer `TurnAction` kind (`2`=Ability/Move, `3`=EndTurn)
----@param tileX? integer Target tile X coordinate (default `0`)
----@param tileY? integer Target tile Y coordinate (default `0`)
----@param orientX? integer Orientation X delta (default `0`)
----@param orientY? integer Orientation Y delta (default `0`)
----@param abilityPtrOrGonName? string Ability `"0x..."` hex pointer or GON name
----@param noCost? boolean Waive mana/move cost when true (default `false`)
----@return boolean queued Always `true` once queued for the target actor
-function MewSyncApi.injectAction(nameOrPtr, kind, tileX, tileY, orientX, orientY, abilityPtrOrGonName, noCost) end
-
----Inject a pointer-free `MTMA` v1 hex packet or `MewPortableAction` table as a full `TurnAction` (`Move`, `BasicAttack`, `Spell`, `Item`, `EndTurn`) resolved safely on the live actor.
----@param hexOrAction string|MewPortableAction Encoded `MTMA` hex packet or structured action table
----@param actorNameOrHex? string Optional target character name or `"0x..."` pointer
----@return boolean ok True when the action was queued onto the live actor
----@return string? detail Diagnostic detail or error reason
-function MewSyncApi.injectPortableAction(hexOrAction, actorNameOrHex) end
-
----Encode a pointer-free `MTMA` v1 multiplayer turn action with CRC32 integrity check.
----@param action MewPortableAction Action fields to serialize
----@return string hexPacket Uppercase `MTMA` v1 hex packet
-function MewSyncApi.encodeAction(action) end
-
----Decode and CRC32-verify a pointer-free `MTMA` v1 multiplayer turn action (`nil` if invalid).
----@param hexPacket string Uppercase `MTMA` v1 hex packet
----@return MewPortableAction|nil action Decoded action table, or `nil` on CRC/format failure
-function MewSyncApi.decodeAction(hexPacket) end
-
----Capture a deterministic snapshot of all live combatants plus the 8-word combat RNG state.
----@param turnNumber? integer Turn number metadata to embed (default `0`)
----@return MewBoardSnapshot snapshot Captured board and RNG snapshot
-function MewSyncApi.captureSnapshot(turnNumber) end
-
----Encode a live or captured `MewBoardSnapshot` into an `MTMB` v1 + CRC32 uppercase hex packet.
----@param turnOrSnapshot? integer|MewBoardSnapshot Turn number to capture live, or an existing `MewBoardSnapshot` table
----@return string snapshotHex Uppercase `MTMB` v1 hex packet
-function MewSyncApi.encodeSnapshot(turnOrSnapshot) end
-
----Decode and CRC32-verify an `MTMB` v1 hex board snapshot (`nil` if invalid).
----@param snapshotHex string Uppercase `MTMB` v1 hex packet
----@return MewBoardSnapshot|nil snapshot Decoded board snapshot, or `nil` if invalid
-function MewSyncApi.decodeSnapshot(snapshotHex) end
-
----Compare local live board & RNG state against an `MTMB` v1 host snapshot hex packet.
----@param hostSnapshotHex string Authoritative host `MTMB` v1 hex snapshot
----@return MewBoardDiff|nil diff Structured drift report
-function MewSyncApi.diffSnapshot(hostSnapshotHex) end
-
----Heal local combat RNG state, unit HP/MaxHP/Shield/Dead, tiles, and facings on the main thread from an authoritative host `MTMB` v1 snapshot.
----@param hostSnapshotHex string Authoritative host `MTMB` v1 hex snapshot
----@return MewBoardCorrectionResult result Reconciliation and convergence report
-function MewSyncApi.applyHostSnapshot(hostSnapshotHex) end
-
----Inject controlled local HP/tile/RNG drift on `actorNameOrHex` for automated `BoardSync` convergence tests.
----@param actorNameOrHex string Target character name or `"0x..."` hex pointer
----@param hpDelta integer Signed HP delta to apply (for example `-5`)
----@param tileDx integer Horizontal tile offset to shift
----@param perturbRng boolean True to perturb the combat RNG state
----@return boolean ok True when test drift was applied
-function MewSyncApi.testInjectDrift(actorNameOrHex, hpDelta, tileDx, perturbRng) end
-
----Apply deterministic non-speculative physical damage (`CharacterReceiveDamage` with `cant_miss`) for automated live soak verification.
----@param attackerNameOrHex string Attacker character name or `"0x..."` hex pointer
----@param targetNameOrHex string Target character name or `"0x..."` hex pointer
----@param damage integer Exact physical damage amount
----@return boolean ok True when damage call executed
-function MewSyncApi.applyTestDamage(attackerNameOrHex, targetNameOrHex, damage) end
-
----@class MewSteamP2pApi
-local MewSteamP2pApi = {}
-
----Return true when `steam_api64.dll` networking interfaces are active (transparent TCP fallback available otherwise).
----@return boolean available True when Steamworks P2P is loaded
-function MewSteamP2pApi.available() end
-
----Return a human-readable diagnostic summary of the current Steam P2P / TCP fallback session.
----@return string summary Status text
-function MewSteamP2pApi.status() end
-
----Return the local player's 64-bit SteamID formatted as `"0x..."` (or a zeroed hex ID when Steam is unavailable).
----@return string steamId64 Hex SteamID64
-function MewSteamP2pApi.localSteamId() end
-
----Return the active P2P lobby invite code (`MTM-S-...` or `MTM-T-...`), or `""` when not in a lobby.
----@return string inviteCode Active invite code
-function MewSteamP2pApi.lobbyCode() end
-
----Create a Steam P2P lobby (automatically falling back to a local TCP host on `fallbackPort` when Steam networking is unavailable).
----@param maxMembers? integer Maximum players allowed (default `2`)
----@param fallbackPort? integer TCP fallback port if Steam is unavailable (default `19450`)
----@return boolean ok True when lobby creation succeeded
----@return string inviteCode Shareable `MTM-S-...` or `MTM-T-...` invite code
-function MewSteamP2pApi.createLobby(maxMembers, fallbackPort) end
-
----Join a Steam P2P lobby or TCP fallback host using an invite code generated by `createLobby`.
----@param code string Invite code (`MTM-S-<SteamID64Hex>` or `MTM-T-<host:port>`)
----@param fallbackHost? string Optional TCP host override (default `"127.0.0.1"`)
----@param fallbackPort? integer Optional TCP port override (default `19450`)
----@return boolean ok True when connection initiated cleanly
-function MewSteamP2pApi.joinLobby(code, fallbackHost, fallbackPort) end
-
----Send a UTF-8 text or hex-encoded binary packet to connected P2P peers on `channel`.
----@param textOrHex string UTF-8 payload, or uppercase hex string when `isHex` is `true`
----@param channel? integer Steam networking channel (default `0`)
----@param isHex? boolean Interpret `textOrHex` as hex bytes when true (default `false`)
----@return boolean ok True when queued for transmission
-function MewSteamP2pApi.send(textOrHex, channel, isHex) end
-
----Poll and drain incoming P2P packets queued on `channel`, returning each packet as `{ senderSteamId, senderEndpoint, channel, size, payload, rawHex }`.
----@param channel? integer Steam networking channel to poll (default `0`)
----@return table[] packets Received packets since the last poll
-function MewSteamP2pApi.poll(channel) end
-
----Disconnect the active Steam P2P lobby or TCP fallback session cleanly.
-function MewSteamP2pApi.disconnect() end
-
----@class MewMatchmakerApi
-local MewMatchmakerApi = {}
-
----Set the active HTTP(S) / WS(S) matchmaker & relay server origin (for example, `"https://mp.mewvoice.com"` or `"http://127.0.0.1:19480"`).
----@param url string Matchmaker server base URL
-function MewMatchmakerApi.setServer(url) end
-
----Return the currently configured matchmaker & relay server HTTP(S) base URL.
----@return string serverUrl
-function MewMatchmakerApi.getServer() end
-
----Query `GET /api/health` on the matchmaker server and return raw JSON.
----@param url? string Optional one-shot server URL override
----@return string healthJson
-function MewMatchmakerApi.health(url) end
-
----Start asynchronous Quick Match (`POST /api/matchmake` + poll + automatic WebSocket relay upgrade).
----@param mode? string Default `"vs_1v1"` (`"vs_1v1"`, `"vs_2v2"`, `"tournament_4v4"`, `"coop_2p"`, `"coop_4p"`, `"raid_coop"`, `"raid_boss"`)
----@param arena? string Default `"open_pit"`
----@param playerName? string Default `"Player"`
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return boolean started
-function MewMatchmakerApi.quickMatch(mode, arena, playerName, url, protocol) end
-
----Create a 4-character Room Code (`POST /api/rooms`) and connect as Seat 1 (Host) over WebSocket.
----@param mode? string Default `"vs_1v1"`
----@param arena? string Default `"open_pit"`
----@param playerName? string Default `"Host"`
----@param maxPlayers? integer Default 2 (2..4)
----@param isPublic? boolean Default true
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@param allowSpectators? boolean Default true (allows up to 16 read-only spectators)
----@return string roomCode 4-character Room Code (or `""` on failure)
-function MewMatchmakerApi.createRoom(mode, arena, playerName, maxPlayers, isPublic, url, protocol, allowSpectators) end
-
----Join an existing 4-character Room Code (`POST /api/rooms/<CODE>/join`) and connect over WebSocket.
----@param roomCode string 4-character Room Code (excluding `0/O/1/I`)
----@param playerName? string Default `"Player"`
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return boolean connected
-function MewMatchmakerApi.joinRoom(roomCode, playerName, url, protocol) end
-
----Connect to an existing 4-character Room Code as a read-only spectator (`POST /api/rooms/<CODE>/spectate`, `role=spectator`, `seat=0`).
----@param roomCode string 4-character Room Code
----@param spectatorName? string Default `"Spectator"`
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return boolean connected
-function MewMatchmakerApi.spectateRoom(roomCode, spectatorName, url, protocol) end
-
----Close a hosted room (`POST /api/rooms/<CODE>/leave`) using the active or supplied `hostToken`.
----@param roomCode? string Defaults to currently active room code
----@param url? string Optional server URL override
----@param hostToken? string Defaults to active host token stored from `createRoom`
----@return boolean closed
-function MewMatchmakerApi.leaveRoom(roomCode, url, hostToken) end
-
----Return true when currently connected to a relay room as a read-only spectator.
----@return boolean
-function MewMatchmakerApi.isSpectator() end
-
----Return the latest spectator count reported by the active relay room.
----@return integer
-function MewMatchmakerApi.spectatorCount() end
-
----Query `GET /api/lobbies` filtered by optional `mode` and `protocol`, returning raw JSON (`{"lobbies":[...]}`).
----@param mode? string Optional mode filter (for example `"vs_1v1"`, `"coop_2p"`)
----@param url? string Optional one-shot server URL override
----@param protocol? string Protocol filter (default `"modthemew"`)
----@return string lobbiesJson Raw JSON response body
-function MewMatchmakerApi.lobbies(mode, url, protocol) end
-
----Cancel an active Quick Match queue ticket (`POST /api/queue/cancel`).
----@return boolean canceled True when the active ticket was canceled
-function MewMatchmakerApi.cancelQueue() end
-
----Disconnect any active matchmaking queue or WebSocket relay room cleanly.
-function MewMatchmakerApi.disconnect() end
-
----Return current `MatchmakerClient` state as JSON (`isConnected`, `isQueuing`, `hasRemotePeer`, `localSeat`, `roomCode`, `peers`, etc.).
----@return string statusJson Serialized client state JSON
-function MewMatchmakerApi.status() end
-
----Send a UTF-8 JSON/text relay frame over the active WebSocket room (`toSeat = 0` broadcasts, `1..4` unicasts).
----@param msgType string Application message type
----@param jsonPayload string UTF-8 JSON or text payload
----@param toSeat? integer Recipient seat (`0`=broadcast, `1..4`=unicast; default `0`)
----@return boolean sent True when frame was sent
-function MewMatchmakerApi.sendJson(msgType, jsonPayload, toSeat) end
-
----Send a binary relay frame (base64-encoded payload) over the active WebSocket room (`<= 256 KB`).
----@param msgType string Application message type
----@param base64Payload string Base64-encoded binary payload (or raw UTF-8 fallback)
----@param toSeat? integer Recipient seat (`0`=broadcast, `1..4`=unicast; default `0`)
----@return boolean sent True when frame was sent
-function MewMatchmakerApi.sendBinary(msgType, base64Payload, toSeat) end
-
----@class MewRaidsApi
-local MewRaidsApi = {}
-
----Create a Shared-HP Raid Event (`POST /api/raids`). Accepts a Lua table or raw JSON string.
----@param options table|string Raid creation payload `{ name, bossId?, maxHp?, hostName?, isPublic?, protocol? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewRaidsApi.create(options, url) end
-
----List public Shared-HP Raid Events (`GET /api/raids`).
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return table|nil parsed, string rawJson
-function MewRaidsApi.list(url, protocol) end
-
----Fetch a Shared-HP Raid Event snapshot, participants leaderboard, and feed (`GET /api/raids/<CODE>`).
----@param raidCode string 4-character Raid Code
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewRaidsApi.get(raidCode, url) end
-
----Join a Shared-HP Raid Event (`POST /api/raids/<CODE>/join`).
----@param raidCode string 4-character Raid Code
----@param payload table|string `{ playerName, squadName?, cats? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewRaidsApi.join(raidCode, payload, url) end
-
----Report boss damage or trigger a squad buff/curse (`POST /api/raids/<CODE>/damage`).
----@param raidCode string 4-character Raid Code
----@param payload table|string `{ playerName, squadName?, damage, buffId?, catName?, note? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewRaidsApi.reportDamage(raidCode, payload, url) end
-
----Close a Shared-HP Raid Event (`POST /api/raids/<CODE>/close`) with the organizer's `hostToken`.
----@param raidCode string 4-character Raid Code
----@param hostToken string Host token returned by `create`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewRaidsApi.close(raidCode, hostToken, url) end
-
----@class MewTournamentsApi
-local MewTournamentsApi = {}
-
----Create an Online Tournament Bracket (`POST /api/tournaments`).
----@param options table|string `{ name, ruleset?, maxEntrants?, teamSize?, arenaRotation?, hostName?, isPublic?, protocol?, meta? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.create(options, url) end
-
----List public Online Tournaments (`GET /api/tournaments`).
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.list(url, protocol) end
-
----Fetch an Online Tournament bracket, entrants, matches, and champion (`GET /api/tournaments/<CODE>`).
----@param tournamentCode string 4-character Tournament Code
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.get(tournamentCode, url) end
-
----Register an entrant in an open Online Tournament (`POST /api/tournaments/<CODE>/join`).
----@param tournamentCode string 4-character Tournament Code
----@param payload table|string `{ playerName, squadName?, cats? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.join(tournamentCode, payload, url) end
-
----Seed and start an Online Tournament bracket (`POST /api/tournaments/<CODE>/start`) with organizer `hostToken`.
----@param tournamentCode string 4-character Tournament Code
----@param hostToken string Host token returned by `create`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.start(tournamentCode, hostToken, url) end
-
----Allocate a spectator-enabled relay room for a scheduled tournament match (`POST /api/tournaments/<CODE>/match/<ID>/room`).
----@param tournamentCode string 4-character Tournament Code
----@param matchId integer 1-based match ID
----@param hostToken string Host token returned by `create`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.openMatchRoom(tournamentCode, matchId, hostToken, url) end
-
----Report a tournament match winner and advance the bracket (`POST /api/tournaments/<CODE>/match/<ID>/result`).
----@param tournamentCode string 4-character Tournament Code
----@param matchId integer 1-based match ID
----@param payload table|string `{ hostToken, winnerSeed, summary? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewTournamentsApi.reportResult(tournamentCode, matchId, payload, url) end
-
----@class MewGauntletApi
-local MewGauntletApi = {}
-
----Upload an autonomous retired-cat defender squad to the Prestige Gauntlet pool (`POST /api/gauntlet/defenders`). Returns `(parsedTable, rawJson)` including `defenderCode` and `ownerToken`.
----@param payload table|string `{ ownerName, squadName?, tier?, cats: table[], liveDefenseRoom? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.uploadDefender(payload, url) end
-
----List autonomous Prestige Gauntlet defenders ordered by ELO rating (`GET /api/gauntlet/defenders`).
----@param tier? "standard"|"veteran"|"prestige"|string Optional stat bracket filter
----@param url? string Optional server URL override
----@param protocol? string Default `"modthemew"`
----@return table|nil parsed, string rawJson
-function MewGauntletApi.listDefenders(tier, url, protocol) end
-
----Fetch a single uploaded autonomous defender squad including LZ4 `blobHex` payloads (`GET /api/gauntlet/defenders/<CODE>`).
----@param defenderCode string 4-character Defender Code
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.getDefender(defenderCode, url) end
-
----Remove an uploaded defender squad (`POST /api/gauntlet/defenders/<CODE>/remove`) using the `ownerToken` returned by `uploadDefender`.
----@param defenderCode string 4-character Defender Code
----@param ownerToken string Owner token returned by `uploadDefender`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.removeDefender(defenderCode, ownerToken, url) end
-
----Attach or clear an optional live 1v1 defense room code on an uploaded defender (`POST /api/gauntlet/defenders/<CODE>/live`).
----@param defenderCode string 4-character Defender Code
----@param ownerToken string Owner token returned by `uploadDefender`
----@param roomCode? string|nil 4-character relay Room Code to enable live 1v1 defense, or `nil`/`""` to revert to autonomous AI defense
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.setLiveDefense(defenderCode, ownerToken, roomCode, url) end
-
----Start a 5-stage Elite Four + Champion Prestige Gauntlet run (`POST /api/gauntlet/runs`).
----@param options table|string `{ challengerName, tier?, stageCount?, excludeDefenderCode?, ownerToken? }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.startRun(options, url) end
-
----Fetch the current state and stages of a Prestige Gauntlet run (`GET /api/gauntlet/runs/<RUN_ID>`).
----@param runId string Gauntlet run UUID
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.getRun(runId, url) end
-
----Report a Gauntlet stage win or loss (`POST /api/gauntlet/runs/<RUN_ID>/stage`), advancing the ladder and updating autonomous defender W/L & ELO.
----@param runId string Gauntlet run UUID
----@param payload table|string `{ stage: integer, won: boolean }`
----@param url? string Optional server URL override
----@return table|nil parsed, string rawJson
-function MewGauntletApi.reportStage(runId, payload, url) end
-
----@class MewNetApi
----@field p2p MewSteamP2pApi Dynamic Steam P2P (`steam_api64.dll`) lobby & packet transport with TCP fallback
----@field matchmaker MewMatchmakerApi Zero-port-forwarding HTTP + WebSocket Internet Matchmaker, Read-Only Spectator & Relay client
----@field raids MewRaidsApi Shared-HP Raid Events HTTP API client (`/api/raids*`)
----@field tournaments MewTournamentsApi Online Tournament Brackets HTTP API client (`/api/tournaments*`)
----@field gauntlet MewGauntletApi Retired-Cat Prestige Gauntlet & Autonomous Defender Pool HTTP API client (`/api/gauntlet/*`)
-local MewNetApi = {}
-
----Start listening as a framed TCP host on `port` for direct LAN or tunneled multiplayer sessions.
----@param port integer Local TCP port to bind
----@return boolean ok True when the listener started
-function MewNetApi.host(port) end
-
----Connect as a framed TCP client to `host:port`.
----@param host string Remote IPv4/IPv6 address or hostname
----@param port integer Remote TCP port
----@return boolean ok True when connection succeeded
-function MewNetApi.connect(host, port) end
-
----Send a framed UTF-8 application message (`msgType`, `payload`). Automatically routes over the active WebSocket relay room when `mew.net.matchmaker` is connected, otherwise over TCP.
----@param msgType string Application message type (for example `"VS_HELLO"`, `"VS_ACTION"`)
----@param payload string UTF-8 message payload
----@return boolean ok True when message was sent
-function MewNetApi.send(msgType, payload) end
-
----Send a binary (hex) or UTF-8 payload with typed length-prefixed framing (`<= 256 KB`).
----@param msgType string Application message type
----@param hexOrText string Hex-encoded bytes (default) or UTF-8 string
----@param isHex? boolean Interpret `hexOrText` as hex bytes when true (default `true`)
----@return boolean ok True when message was sent
-function MewNetApi.sendTyped(msgType, hexOrText, isHex) end
-
----Send a session-cloned LZ4 v19 cat blob (`MTMC` v1 + CRC32) by local `catId` or explicit `(saveId, catName, blobHex)`.
----@overload fun(catId: integer): boolean
----@param saveId integer|string Save cat ID (reads from local `.sav` when called with 1 argument)
----@param catName? string Cat display name when sending an explicit hex blob
----@param blobHex? string Raw LZ4 v19 cat blob hex string
----@return boolean ok True when the `MTMC` frame was sent
-function MewNetApi.sendCatBlob(saveId, catName, blobHex) end
-
----Decode and CRC32-verify an `MTMC` v1 cat-blob payload from hex.
----@param hexPayload string Uppercase or `0x`-prefixed `MTMC` hex frame
----@return MewParsedCatBlob|nil parsed Decoded cat blob metadata and inner `blobHex`, or `nil` if invalid
-function MewNetApi.parseCatBlob(hexPayload) end
-
----Drain queued network lifecycle and message events onto the EventBus (`net.connected`, `net.disconnected`, `net.message`) and return the count processed.
----@return integer eventsProcessed Number of network events dispatched
-function MewNetApi.poll() end
-
----Close any active TCP host listener or client connection cleanly.
-function MewNetApi.disconnect() end
-
----Return a human-readable summary of the active TCP / relay transport state.
----@return string summary Connection status string
-function MewNetApi.status() end
-
----Return the current transport role (`"idle"`, `"listening_host"`, `"connected_host"`, or `"client"`).
----@return "idle"|"listening_host"|"connected_host"|"client"|string role Current transport role
-function MewNetApi.role() end
-
----Return true when connected to a remote peer over TCP or an active WebSocket matchmaker room.
----@return boolean connected Active connection flag
-function MewNetApi.isConnected() end
-
 ---@class MewSharedApiRegistry
 local MewSharedApiRegistry = {}
 
 ---Register a shared cross-mod Lua API table under `name` so dependent mods can retrieve it via `mew.api.get(name)`.
----@param name string Unique shared API identifier (for example `"vs_roster"`, `"coop_campaign"`)
+---@param name string Unique shared API identifier (for example `"difficulty_rework"`, `"chronomancer_class"`)
 ---@param tbl table Lua table of exported functions and state
 ---@return boolean ok True when registered successfully
 function MewSharedApiRegistry.register(name, tbl) end
@@ -2211,24 +1907,226 @@ function MewFlashUiBridgeApi.setText(elementPath, text) end
 ---@return boolean ok True when visibility was updated
 function MewFlashUiBridgeApi.setVisible(elementPath, visible) end
 
+---@class MewOverlayPanelApi
+local MewOverlayPanelApi = {}
+
+---Return true once the in-game OpenGL Dear ImGui overlay context is initialized and ready to render panels.
+---@return boolean available True when the in-game OpenGL overlay is active
+function MewOverlayPanelApi.isAvailable() end
+
+---Create or update a retained in-game overlay panel in-place using either a Lua spec table or a raw JSON string.
+---@param panelId string Unique panel identifier (for example `"my_mod_hud"`)
+---@param spec MewOverlayPanelSpec|string Panel specification table (automatically JSON-encoded) or raw JSON object string
+---@return boolean ok True when the panel was created or updated cleanly
+function MewOverlayPanelApi.upsert(panelId, spec) end
+
+---Show an existing retained overlay panel.
+---@param panelId string Unique panel identifier
+---@return boolean ok True when the panel existed and was shown
+function MewOverlayPanelApi.show(panelId) end
+
+---Hide an existing retained overlay panel without deleting its state or callbacks.
+---@param panelId string Unique panel identifier
+---@return boolean ok True when the panel existed and was hidden
+function MewOverlayPanelApi.hide(panelId) end
+
+---Explicitly set visibility on an existing retained overlay panel.
+---@param panelId string Unique panel identifier
+---@param visible boolean True to show, false to hide
+---@return boolean ok True when visibility was updated
+function MewOverlayPanelApi.setVisible(panelId, visible) end
+
+---Return true when the named retained overlay panel exists and is currently visible.
+---@param panelId string Unique panel identifier
+---@return boolean visible Current visibility state
+function MewOverlayPanelApi.isVisible(panelId) end
+
+---Remove a retained overlay panel and detach any Lua action callback registered for it.
+---@param panelId string Unique panel identifier
+---@return boolean removed True when the panel existed and was removed
+function MewOverlayPanelApi.remove(panelId) end
+
+---Register (or pass `nil` to clear) a widget action callback for a retained overlay panel.
+---Invoked safely on the main game thread whenever a button is clicked, a form control changes, or a closable panel closes (`"__close__"`).
+---@param panelId string Unique panel identifier
+---@param callback? fun(widgetId: string, payload: table<string, any>, panelId: string) Callback receiving `(widgetId, payloadTable, panelId)`, or `nil` to detach
+---@return boolean ok True when the callback binding was updated
+function MewOverlayPanelApi.onAction(panelId, callback) end
+
+---@class MewUiSwfApi
+local MewUiSwfApi = {}
+
+---Return true once all native Flash/SWF engine primitives are resolved and `MewDirector` is active.
+---@return boolean available True when native SWF player UI rendering is active
+function MewUiSwfApi.available() end
+
+---Return a status snapshot table (`available`, `targetsOk`, `bridgeRegistered`, `sceneAlive`, `activePanels`, `activePanelCount`, `activeToastCount`, `lobbyVisible`, `confirmCount`, `focusedInput`).
+---@return table<string, any> status Native SWF UI status table
+function MewUiSwfApi.status() end
+
+---Register and load a custom `.swf` asset or `"file.swf|ID"` extension via `ApplicationBase::load_swf`.
+---@param swfPath string Virtual `.swf` path or `"file.swf|ID"` specification
+---@return boolean ok True when registered cleanly
+function MewUiSwfApi.loadSwf(swfPath) end
+
+---Open Mewgenics's native `YesNoPrompt` (`ConfirmationBox` SWF) confirmation modal with arbitrary raw text and optional custom button labels.
+---@param prompt string Confirmation prompt message
+---@param onYes? fun(confirmed: boolean) Optional callback invoked on the main game thread when confirmed
+---@param onNo? fun(confirmed: boolean) Optional callback invoked on the main game thread when declined
+---@param yesLabel? string Optional replacement label for the confirm button
+---@param noLabel? string Optional replacement label for the cancel button
+---@return boolean opened True when the modal was scheduled to open
+function MewUiSwfApi.confirm(prompt, onYes, onNo, yesLabel, noLabel) end
+
+---Create or update a retained native Flash/SWF player UI panel using either a Lua table or JSON string.
+---@param panelId string Unique panel identifier
+---@param spec MewOverlayPanelSpec|string Panel specification table or raw JSON object string
+---@return boolean ok True when created or updated cleanly
+function MewUiSwfApi.upsertPanel(panelId, spec) end
+
+---Show an existing retained native SWF panel.
+---@param panelId string Unique panel identifier
+---@return boolean ok True when shown
+function MewUiSwfApi.showPanel(panelId) end
+
+---Hide an existing retained native SWF panel without removing its state or callbacks.
+---@param panelId string Unique panel identifier
+---@return boolean ok True when hidden
+function MewUiSwfApi.hidePanel(panelId) end
+
+---Explicitly set visibility on an existing retained native SWF panel.
+---@param panelId string Unique panel identifier
+---@param visible boolean True to show, false to hide
+---@return boolean ok True when updated
+function MewUiSwfApi.setPanelVisible(panelId, visible) end
+
+---Return true when the named native SWF panel exists and is visible.
+---@param panelId string Unique panel identifier
+---@return boolean visible Current visibility state
+function MewUiSwfApi.isPanelVisible(panelId) end
+
+---Remove a retained native SWF panel and detach its action callback.
+---@param panelId string Unique panel identifier
+---@return boolean removed True when removed
+function MewUiSwfApi.removePanel(panelId) end
+
+---Register (or pass `nil` to clear) a widget action callback on a retained native SWF panel.
+---@param panelId string Unique panel identifier
+---@param callback? fun(widgetId: string, payload: table<string, any>, panelId: string) Callback receiving `(widgetId, payloadTable, panelId)`, or `nil` to detach
+---@return boolean ok True when updated
+function MewUiSwfApi.onPanelAction(panelId, callback) end
+
+---Display a stacked click-through native SWF toast notification.
+---@param message string Toast notification text
+---@param durationMs? integer Display duration in milliseconds (default `3500`)
+---@param kind? integer Toast accent kind (`0`=info, `1`=error, `2`=success, `3`=accent; default `3`)
+---@return boolean ok True when queued
+function MewUiSwfApi.toast(message, durationMs, kind) end
+
+---Create a dedicated native Flash/SWF `Scene` with a `48`-layer `RenderCore` and `1280x720` virtual `Camera`.
+---@param sceneName string Unique custom SWF scene name
+---@param sortDepth? number Optional scene sort depth (default `999985.0`)
+---@param blockUnderlying? boolean When true, blocks pointer input on underlying scenes while open
+---@return boolean ok True when opened
+function MewUiSwfApi.openScene(sceneName, sortDepth, blockUnderlying) end
+
+---Close and destroy a custom native SWF scene opened by `mew.ui.swf.openScene`.
+---@param sceneName string Custom SWF scene name
+---@return boolean ok True when closed
+function MewUiSwfApi.closeScene(sceneName) end
+
+---Instantiate an exported Flash symbol (`Renderer`) inside a custom SWF scene and return its element handle (`0` on failure).
+---@param sceneName string Target custom SWF scene name
+---@param clipSymbol string Exported SWF clip/symbol name (for example `"InventoryGridBGBox"`)
+---@param x number Virtual X position (`0..1280`)
+---@param y number Virtual Y position (`0..720`)
+---@param sx? number Horizontal scale (default `1.0`)
+---@param sy? number Vertical scale (default `sx`)
+---@param layer? integer Render layer (`0..47`, default `32`)
+---@param alpha? number Opacity (`0.0..1.0`, default `1.0`)
+---@return integer handle Element handle (`> 0` on success, `0` on failure)
+function MewUiSwfApi.addClip(sceneName, clipSymbol, x, y, sx, sy, layer, alpha) end
+
+---Instantiate a native Flash `DynamicTextBox` label inside a custom SWF scene and return its element handle (`0` on failure).
+---@param sceneName string Target custom SWF scene name
+---@param text string Initial label text
+---@param x number Virtual center X position (`0..1280`)
+---@param y number Virtual center Y position (`0..720`)
+---@param scale? number Text scale multiplier (default `1.2`)
+---@param layer? integer Render layer (`0..47`, default `38`)
+---@param r? number Red channel (`0.0..1.0`, default `0.12`)
+---@param g? number Green channel (`0.0..1.0`, default `0.10`)
+---@param b? number Blue channel (`0.0..1.0`, default `0.08`)
+---@param a? number Alpha channel (`0.0..1.0`, default `1.0`)
+---@return integer handle Element handle (`> 0` on success, `0` on failure)
+function MewUiSwfApi.addText(sceneName, text, x, y, scale, layer, r, g, b, a) end
+
+---Update the text of a custom SWF text element handle.
+---@param handle integer Handle returned by `mew.ui.swf.addText`
+---@param text string Replacement text
+---@return boolean ok True when queued
+function MewUiSwfApi.setText(handle, text) end
+
+---Update the RGBA tint or text color of a custom SWF element handle.
+---@param handle integer Element handle returned by `addClip` or `addText`
+---@param r number Red multiplier (`0.0..2.0`)
+---@param g number Green multiplier (`0.0..2.0`)
+---@param b number Blue multiplier (`0.0..2.0`)
+---@param a? number Alpha multiplier (`0.0..1.0`, default `1.0`)
+---@return boolean ok True when queued
+function MewUiSwfApi.setColor(handle, r, g, b, a) end
+
+---Move a custom SWF element handle to virtual coordinates `(x, y)`.
+---@param handle integer Element handle returned by `addClip` or `addText`
+---@param x number Virtual X position (`0..1280`)
+---@param y number Virtual Y position (`0..720`)
+---@return boolean ok True when queued
+function MewUiSwfApi.setPos(handle, x, y) end
+
+---Resize a custom SWF element handle to scale `(sx, sy)`.
+---@param handle integer Element handle returned by `addClip` or `addText`
+---@param sx number Horizontal scale
+---@param sy number Vertical scale
+---@return boolean ok True when queued
+function MewUiSwfApi.setScale(handle, sx, sy) end
+
+---Show or hide a custom SWF element handle.
+---@param handle integer Element handle returned by `addClip` or `addText`
+---@param visible boolean True to show, false to hide
+---@return boolean ok True when queued
+function MewUiSwfApi.setVisible(handle, visible) end
+
+---Seek a custom SWF clip (or named child `MovieClip`) to a frame number or frame label and stop playback.
+---@param handle integer Element handle returned by `mew.ui.swf.addClip`
+---@param frameOrLabel integer|string 1-based frame index or Flash frame label string
+---@param childName? string Optional child `MovieClip` instance name inside the clip
+---@return boolean ok True when queued
+function MewUiSwfApi.gotoFrame(handle, frameOrLabel, childName) end
+
 ---@class MewUiApi
+---@field panel MewOverlayPanelApi Retained JSON panel API (`upsert`, `show`, `hide`, `onAction`, `remove`; routes player panels to native SWF when available or Dear ImGui when `"renderer": "imgui"`)
+---@field swf MewUiSwfApi Native Flash/SWF player UI engine (`upsertPanel`, `confirm`, `toast`, `loadSwf`, `openScene`, `addClip`, `addText`)
 ---@field mewui MewFlashUiBridgeApi Optional zero-crash runtime bridge to `mewgenics-ui-api` Flash/SWF widgets
 local MewUiApi = {}
 
----Show the native Win32 F8 ModTheMew Console & Status HUD window.
+---Show the in-game F8 ModTheMew Console & Status HUD overlay.
 function MewUiApi.show() end
 
----Hide the native Win32 F8 ModTheMew Console & Status HUD window.
+---Hide the in-game F8 ModTheMew Console & Status HUD overlay.
 function MewUiApi.hide() end
 
----Toggle visibility of the native Win32 F8 ModTheMew Console & Status HUD window.
+---Toggle visibility of the in-game F8 ModTheMew Console & Status HUD overlay.
 function MewUiApi.toggle() end
 
----Return true when the native Win32 F8 Console & Status HUD window is currently visible.
+---Return true when the in-game F8 Console & Status HUD overlay is currently visible.
 ---@return boolean visible Current HUD visibility
 function MewUiApi.isVisible() end
 
----Update the custom status text banner inside the F8 ModTheMew HUD window.
+---Return true once the in-game OpenGL Dear ImGui overlay is attached and rendering frames.
+---@return boolean available True when the in-game OpenGL overlay is active
+function MewUiApi.overlayAvailable() end
+
+---Update the custom status text banner inside the F8 ModTheMew HUD overlay.
 ---@param text string Status banner text
 function MewUiApi.setStatus(text) end
 
@@ -2236,38 +2134,14 @@ function MewUiApi.setStatus(text) end
 ---@param line string Log line text
 function MewUiApi.log(line) end
 
----Toggle the pop-out resizable Win32 Multi-Line Lua Script Editor window.
+---Toggle the in-game Multi-Line Lua Script Editor overlay.
 function MewUiApi.scriptToggle() end
 
----Show the pop-out Win32 Multi-Line Lua Script Editor window.
+---Show the in-game Multi-Line Lua Script Editor overlay.
 function MewUiApi.scriptShow() end
 
----Hide the pop-out Win32 Multi-Line Lua Script Editor window.
+---Hide the in-game Multi-Line Lua Script Editor overlay.
 function MewUiApi.scriptHide() end
-
----Toggle the native Win32 Retired-Cat VS Draft & Match Lobby window (`F9`).
-function MewUiApi.lobbyToggle() end
-
----Query or set visibility of the Win32 Retired-Cat VS Draft & Match Lobby window (`F9`).
----@param visible? boolean Optional boolean to show (`true`) or hide (`false`) the window
----@return boolean isVisible Current visibility state
-function MewUiApi.lobbyVisible(visible) end
-
----Repopulate the Win32 VS Lobby retired-cat listbox from `CatDatabase`.
-function MewUiApi.lobbyRefresh() end
-
----Update the status bar text inside the Win32 VS Lobby window.
----@param text string Status bar message text
-function MewUiApi.lobbyStatus(text) end
-
----Set or clear the highlighted victory / matchmaking alert banner inside the Win32 VS Lobby (`0`=none, `1`=P1 win, `2`=P2 win, `3`=match alert).
----@param text string Banner text (pass `""` to clear)
----@param highlightKind? integer Banner highlight style (`0`..`3`; default `0`)
-function MewUiApi.lobbySetBanner(text, highlightKind) end
-
----Set the 4-character Room Code displayed inside the Win32 VS Lobby.
----@param code string 4-character room code string
-function MewUiApi.lobbySetRoomCode(code) end
 
 ---Return all currently tracked native Flash/SWF UI buttons in the active scene.
 ---@return MewUiButton[] buttons Live native UI buttons
@@ -2302,10 +2176,10 @@ function MewUiApi.removeButton(buttonId) end
 ---@return MewCustomButtonInfo[] buttons Active custom buttons
 function MewUiApi.listButtons() end
 
----Display a non-blocking timed notification toast in the ModTheMew HUD/Lobby status banner and emit `ui.toast`.
+---Display a non-blocking timed click-through toast notification in the in-game OpenGL overlay (with graceful fallback when the overlay is unavailable) and emit `ui.toast`.
 ---@param message string Toast notification text
 ---@param durationMs? integer Display duration in milliseconds (default `3500`)
----@param kind? integer Banner highlight kind (`0`..`3`, default `3`)
+---@param kind? integer Toast accent kind (`0`=info, `1`=error/alert, `2`=success, `3`=accent; default `3`)
 function MewUiApi.toast(message, durationMs, kind) end
 
 ---Return the currently active toast text (or `""`).
@@ -2320,26 +2194,10 @@ function MewUiApi.activeToast() end
 ---@return boolean shown True when prompt dialog was opened
 function MewUiApi.confirm(title, message, onYes, onNo) end
 
----@class MewMenuApi
-local MewMenuApi = {}
-
----Open the save-isolated zero-`-dev_mode` VS Battle Arena from Title Screen or House (suspending origin scene non-destructively).
----@param showLobby? boolean Default true
----@return boolean ok
-function MewMenuApi.openVsArena(showLobby) end
-
----Exit the ModTheMew VS Battle Arena and resume the suspended origin scene (`"MainMenu"` or `"House"`) with zero campaign save mutation.
----@return boolean ok
-function MewMenuApi.leaveVsArena() end
-
----Inspect the built-in native Title/Pause `"VERSUS / CO-OP"` menu hooks and active foreground scene state.
----@return MewMenuState
-function MewMenuApi.state() end
-
 ---@class MewResolverApi
 local MewResolverApi = {}
 
----Return the full self-healing `GameResolver` status map keyed by canonical target name (all 124+ engine symbols).
+---Return the full self-healing `GameResolver` status map keyed by canonical target name (all 143 engine targets across Mewgenics `v1.1` and `v1.2+`).
 ---@return table<string, MewResolvedTarget> targets Map of `targetKey -> MewResolvedTarget`
 function MewResolverApi.status() end
 
@@ -2347,6 +2205,19 @@ function MewResolverApi.status() end
 ---@param key string Canonical target key or C++ symbol alias
 ---@return MewResolvedTarget|nil target Resolved target entry, or `nil`
 function MewResolverApi.get(key) end
+
+---Return true when running on Mewgenics `v1.2` beta ("Butch Jobs") or newer (detected automatically via runtime MSVC RTTI Component TypeIDs).
+---@return boolean isV12 True on Mewgenics `v1.2+`, false on `v1.0`/`v1.1`
+function MewResolverApi.isV12() end
+
+---Resolve a runtime ECS Component TypeID by short class name (for example `"House"`, `"MainMenu"`, `"TurnControl"`, `"Passive"`, `"Status"`, `"PlayerBrain"`) or full MSVC RTTI descriptor string (`".?AVHouse@glaiel@@"`). Returns `nil` if the class is not found in the loaded binary.
+---@param name string Short class name or full MSVC RTTI descriptor string
+---@return integer|nil typeId Resolved runtime Component TypeID, or `nil` if unresolved
+function MewResolverApi.typeId(name) end
+
+---Return a snapshot of all cached runtime Component TypeIDs keyed by short class name alongside `isV12OrNewer` and `sceneCreateMainMenuTakesEntity` capability flags.
+---@return MewResolverTypeIds typeIds Cached Component TypeID map and `v1.2+` ABI flags
+function MewResolverApi.typeIds() end
 
 ---@class MewWorldApi
 local MewWorldApi = {}
@@ -2405,6 +2276,185 @@ function MewWorldApi.elapsedMs() end
 ---Return main-thread tick count observed since ModTheMew initialized.
 ---@return number
 function MewWorldApi.frameCount() end
+---Read the pending next-event bonus modifier from the live campaign director.
+---@return integer bonus Next-event bonus modifier
+function MewWorldApi.nextEventBonus() end
+---Set the pending next-event bonus modifier (`0..999`).
+---@param value integer New next-event bonus value
+---@return boolean ok True when written
+function MewWorldApi.setNextEventBonus(value) end
+---Read the queued extra-events counter for the current campaign map.
+---@return integer count Extra events count
+function MewWorldApi.extraEvents() end
+---Set the queued extra-events counter (`0..99`).
+---@param value integer New extra events count
+---@return boolean ok True when written
+function MewWorldApi.setExtraEvents(value) end
+---Read the cumulative absolute day counter from global progression data (`-1` if unavailable).
+---@return integer day Cumulative absolute campaign day
+function MewWorldApi.absoluteDay() end
+---Return the list of save cat IDs currently assigned to the active adventure party.
+---@return integer[] catIds Save IDs of active party cats
+function MewWorldApi.partyCatIds() end
+---Read the progression difficulty rating for Act `act` (`1`, `2`, or `3`; `-1` if unavailable).
+---@param act integer Campaign act index (`1`, `2`, or `3`)
+---@return integer difficulty Current act difficulty rating
+function MewWorldApi.actDifficulty(act) end
+---Set the progression difficulty rating (`0..99`) for Act `act` (`1`, `2`, or `3`).
+---@param act integer Campaign act index (`1`, `2`, or `3`)
+---@param difficulty integer New difficulty rating (`0..99`)
+---@return boolean ok True when written
+function MewWorldApi.setActDifficulty(act, difficulty) end
+
+---@class MewInventoryApi
+local MewInventoryApi = {}
+
+---Return true when the live adventure `Inventory` singleton is readable in memory.
+---@return boolean available True when adventure inventory is accessible
+function MewInventoryApi.isAvailable() end
+
+---Return items stored in the live adventure inventory, optionally filtered to a single bucket (`"backpack"`, `"storage"`, `"trash"`, `"butchstorage"` on `v1.2+`, `"equipped"`, or `"all"`).
+---@param bucket? "backpack"|"storage"|"trash"|"butchstorage"|"butch_storage"|"equipped"|"all"|string Optional bucket filter (defaults to all buckets)
+---@return MewInventoryItem[] items Matching inventory items
+function MewInventoryApi.items(bucket) end
+
+---Return the item count across all inventory buckets or within a specific bucket (`"butchstorage"` is available on `v1.2+` and returns `0` on `v1.1`).
+---@param bucket? "backpack"|"storage"|"trash"|"butchstorage"|"butch_storage"|"equipped"|"all"|string Optional bucket filter (defaults to all buckets)
+---@return integer count Number of stored items
+function MewInventoryApi.count(bucket) end
+
+---Return true when an item matching `itemName` (case-insensitive) exists in the live inventory (or in the specified `bucket`).
+---@param itemName string Item GON identifier to search for
+---@param bucket? "backpack"|"storage"|"trash"|"butchstorage"|"butch_storage"|"equipped"|"all"|string Optional bucket filter
+---@return boolean found True if the item is present
+function MewInventoryApi.has(itemName, bucket) end
+
+---Read the live adventure coin balance.
+---@return integer coins Current adventure coins
+function MewInventoryApi.adventureCoins() end
+
+---Set the live adventure coin balance (`>= 0`).
+---@param value integer New adventure coin balance
+---@return boolean ok True when written
+function MewInventoryApi.setAdventureCoins(value) end
+
+---Add (or subtract) adventure coins (clamped `>= 0`) and return the updated balance.
+---@param delta integer Signed coin adjustment
+---@return integer newCoins Updated adventure coin balance
+function MewInventoryApi.addAdventureCoins(delta) end
+
+---Read the live adventure food supply.
+---@return integer food Current adventure food count
+function MewInventoryApi.adventureFood() end
+
+---Set the live adventure food supply (`>= 0`).
+---@param value integer New adventure food count
+---@return boolean ok True when written
+function MewInventoryApi.setAdventureFood(value) end
+
+---Add (or subtract) adventure food (clamped `>= 0`) and return the updated count.
+---@param delta integer Signed food adjustment
+---@return integer newFood Updated adventure food count
+function MewInventoryApi.addAdventureFood(delta) end
+
+---Read the live adventure box count.
+---@return integer boxes Current adventure boxes count
+function MewInventoryApi.adventureBoxes() end
+
+---Set the live adventure box count (`>= 0`).
+---@param value integer New adventure boxes count
+---@return boolean ok True when written
+function MewInventoryApi.setAdventureBoxes(value) end
+
+---Return a consolidated snapshot of adventure inventory availability, resource totals, and per-bucket item counts.
+---@return MewInventoryState state Live adventure inventory snapshot
+function MewInventoryApi.state() end
+
+---@class MewShopApi
+local MewShopApi = {}
+
+---Return true when a live Shop screen is currently open and readable.
+---@return boolean open True while a shop is open
+function MewShopApi.isOpen() end
+
+---Return consolidated live state for the currently open Shop screen.
+---@return MewShopState state Current shop metadata and flags
+function MewShopApi.state() end
+
+---Return all items currently stocked in the open Shop screen.
+---@return MewShopItem[] items Stocked shop items (1-based `index`)
+function MewShopApi.items() end
+
+---Override the purchase coin cost of shop slot `idx` (1-based, clamped `>= 0`).
+---@param idx integer 1-based shop item index
+---@param gold integer New coin cost (`>= 0`)
+---@return boolean ok True when updated
+function MewShopApi.setCost(idx, gold) end
+
+---Override the remaining stock count of shop slot `idx` (1-based, clamped `>= 0`).
+---@param idx integer 1-based shop item index
+---@param stock integer New remaining stock count (`>= 0`)
+---@return boolean ok True when updated
+function MewShopApi.setStock(idx, stock) end
+
+---Enable or disable stealing on the currently open Shop screen.
+---@param canSteal boolean True to permit stealing, false to disallow
+---@return boolean ok True when updated
+function MewShopApi.setCanSteal(canSteal) end
+
+---Set the roll or pricing advantage modifier on the currently open Shop screen.
+---@param value number New advantage value
+---@return boolean ok True when updated
+function MewShopApi.setAdvantage(value) end
+
+---Set the remaining item pick count on the currently open Shop screen (`>= 0`).
+---@param count integer New remaining pick count
+---@return boolean ok True when updated
+function MewShopApi.setPickCount(count) end
+
+---@class MewLevelUpApi
+local MewLevelUpApi = {}
+
+---Return true when a live Level-Up screen is currently open and readable.
+---@return boolean open True while the level-up draft screen is open
+function MewLevelUpApi.isOpen() end
+
+---Return consolidated live state for the currently open Level-Up screen.
+---@return MewLevelUpState state Current level-up screen metadata and counters
+function MewLevelUpApi.state() end
+
+---Return all upgrade options currently presented on the open Level-Up screen.
+---@return MewLevelUpOption[] options Offered level-up options (1-based `index`)
+function MewLevelUpApi.options() end
+
+---Read remaining level-up rerolls on the open Level-Up screen (`0` when closed).
+---@return integer rerolls Remaining rerolls
+function MewLevelUpApi.rerolls() end
+
+---Set remaining level-up rerolls on the open Level-Up screen (`>= 0`).
+---@param count integer New remaining reroll count
+---@return boolean ok True when updated
+function MewLevelUpApi.setRerolls(count) end
+
+---Read maximum level-up rerolls on the open Level-Up screen (`0` when closed).
+---@return integer maxRerolls Maximum rerolls allowed
+function MewLevelUpApi.maxRerolls() end
+
+---Set maximum level-up rerolls on the open Level-Up screen (`>= 0`).
+---@param count integer New maximum reroll count
+---@return boolean ok True when updated
+function MewLevelUpApi.setMaxRerolls(count) end
+
+---Set the stat upgrade multiplier on the open Level-Up screen (`0..100`).
+---@param multiplier integer New stat multiplier (`0..100`)
+---@return boolean ok True when updated
+function MewLevelUpApi.setStatMultiplier(multiplier) end
+
+---Toggle whether selecting level-up option `idx` (1-based) grants a full heal.
+---@param idx integer 1-based option index
+---@param fullHeal boolean True to grant a full heal on selection
+---@return boolean ok True when updated
+function MewLevelUpApi.setOptionFullHeal(idx, fullHeal) end
 
 ---@class MewHouseApi
 local MewHouseApi = {}
@@ -2581,6 +2631,10 @@ local MewGameApi = {}
 ---Read all save-level key-value campaign properties from the active SQLite `.sav` `properties` table.
 ---@return table<string, any> properties Map of save property keys to decoded values
 function MewGameApi.properties() end
+
+---Return a summary snapshot of the live adventure inventory (alias of `mew.inventory.state()`, including `butchStorageCount` and `isV12`).
+---@return MewInventoryState state Live adventure inventory snapshot
+function MewGameApi.inventory() end
 
 ---@class MewCtrlApi
 local MewCtrlApi = {}
@@ -2984,24 +3038,22 @@ function MewJsonApi.decode(jsonText) end
 ---@field gameSize integer Mapped module image size in bytes
 ---@field hooks MewHooksApi Priority-ordered, cancellable prefix/postfix EventBus and native hook inspection
 ---@field combat MewCombatApi Live combatants, status/passive/ability/resource mutators, tile queries, and spawning
----@field vs MewVsApi VS arena launcher, post-KO turn freeze, Human P2 controller, victory, and ability UI helpers
----@field menu MewMenuApi Built-in Title Screen (`"VERSUS / CO-OP"`), House Screen (`"GAUNTLET / MP"`), and Pause Menu Battle Arena launcher
 ---@field house MewHouseApi Live House economy (`gold`, `food`, `blankCollars`), cattery breeding traits (`setNoBreed`), and `passDay`
+---@field inventory MewInventoryApi Live adventure inventory buckets (`items`, `count`, `has`, including `v1.2` `butchstorage`) and adventure coins, food, and boxes
+---@field shop MewShopApi Live open Shop inspection and price, stock, steal, advantage, and pick-count controls
+---@field levelup MewLevelUpApi Live Level-Up screen inspection, reroll counters, stat multiplier, and option flags
 ---@field timers MewTimersApi Safe main-thread delayed/repeating timers (`after`, `every`, `nextTick`) and monotonic frame clock
 ---@field text MewTextApi Runtime localization and string override registry (`language`, `set`, `get`, `patch`)
 ---@field audio MewAudioApi Live radio music (`nextSong`) and FMOD SFX set loading (`loadSfxSet`, `playSfx`, `status`)
 ---@field vfx MewVfxApi Combat animation speed (`setCombatSpeed`), timed banners, and visual effect cleanup
 ---@field cats MewCatsApi Read-only LZ4 v19 SQLite `.sav` cat database reader
----@field liveCats MewLiveCatsApi Live in-memory cat reader and House-only auto-backed-up Prestige breeding stat booster
----@field rng MewRngApi Combat simulation RNG read/write, digest hashing, and tooltip isolation API
----@field sync MewSyncApi Deterministic board hashing, aim-preview guard, turn locks, and pointer-free `MTMA` action codec
----@field net MewNetApi Framed TCP transport, cat-blob transfer, `mew.net.p2p`, `mew.net.matchmaker`, `mew.net.raids`, `mew.net.tournaments`, and `mew.net.gauntlet`
+---@field liveCats MewLiveCatsApi Live in-memory CatDB queries, voice/stat/class/breeding/loadout mutators, and House-only Prestige boosts
 ---@field api MewSharedApiRegistry Cross-mod shared Lua API registry
 ---@field mods MewModsApi Discovered Lua package, hot-reload, and native plugin inspector
----@field ui MewUiApi Native menu buttons (`addButton`), toasts, confirm prompts, F8 Console HUD, Script Editor, F9 VS Lobby, and `mew.ui.mewui`
----@field resolver MewResolverApi Game function address catalog for native plugins and diagnostics
+---@field ui MewUiApi Native menu buttons (`addButton`), native Flash/SWF player UI (`mew.ui.swf`), retained panels (`mew.ui.panel`), toasts, confirm prompts, F8 Console HUD, Script Editor, and `mew.ui.mewui`
+---@field resolver MewResolverApi Self-healing game function catalog (143 targets), `v1.2+` version detection, and runtime RTTI Component TypeID lookup
 ---@field world MewWorldApi Campaign day, act, difficulty, chapter, phase, combat status & monotonic clocks
----@field game MewGameApi Save-level campaign properties
+---@field game MewGameApi Save-level campaign properties and live adventure inventory summary
 ---@field ctrl MewCtrlApi Programmatic console & debug helpers
 ---@field input MewInputApi Event-driven global hotkeys (`onKey`, `isKeyDown`) & client window helpers
 ---@field scanner MewScannerApi Read-only `.rdata` string lookup
@@ -3014,50 +3066,53 @@ mew = {}
 ---@param message string Log message text
 function mew.log(message) end
 
----Read a raw 32-bit signed integer from process memory at `address`.
----@param address integer Virtual memory address
+---Read a raw 32-bit signed integer from process memory at `address` (returns `0` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
 ---@return integer value 32-bit signed integer value
 function mew.readInt(address) end
 
----Read a raw 32-bit IEEE 754 float from process memory at `address`.
----@param address integer Virtual memory address
+---Read a raw 32-bit IEEE 754 float from process memory at `address` (returns `0` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
 ---@return number value 32-bit floating-point value
 function mew.readFloat(address) end
 
----Read a raw 64-bit signed integer from process memory at `address`.
----@param address integer Virtual memory address
+---Read a raw 64-bit signed integer from process memory at `address` (returns `0` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
 ---@return integer value 64-bit signed integer value
 function mew.readLong(address) end
 
----Read a null-terminated ASCII string from process memory at `address` up to `maxLen` bytes.
----@param address integer Virtual memory address
----@param maxLen integer Maximum bytes to scan
+---Read a null-terminated ASCII string from process memory at `address` up to `maxLen` bytes (returns `""` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
+---@param maxLen? integer Maximum bytes to scan (default `256`)
 ---@return string text Decoded ASCII string
 function mew.readString(address, maxLen) end
 
----Read a native engine narrow string struct at `address` into a Lua string.
----@param address integer Virtual memory address of the native narrow string
+---Read a native engine narrow string struct at `address` into a Lua string (returns `""` if unreadable).
+---@param address integer|string Virtual memory address of the native narrow string
 ---@return string text Decoded UTF-8/ASCII string
 function mew.readGString(address) end
 
----Read a native engine wide (UTF-16) string struct at `address` into a Lua string.
----@param address integer Virtual memory address of the native wide string
+---Read a native engine wide (UTF-16) string struct at `address` into a Lua string (returns `""` if unreadable).
+---@param address integer|string Virtual memory address of the native wide string
 ---@return string text Decoded UTF-16 string
 function mew.readWString(address) end
 
----Write a raw 32-bit signed integer to process memory at `address`.
----@param address integer Virtual memory address
+---Write a raw 32-bit signed integer to process memory at `address` (returns `false` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
 ---@param value integer 32-bit signed integer value to write
+---@return boolean ok True when the write succeeded
 function mew.writeInt(address, value) end
 
----Write a raw 32-bit IEEE 754 float to process memory at `address`.
----@param address integer Virtual memory address
+---Write a raw 32-bit IEEE 754 float to process memory at `address` (returns `false` if unreadable).
+---@param address integer|string Virtual memory address (integer or `"0x..."` hex string)
 ---@param value number 32-bit float value to write
+---@return boolean ok True when the write succeeded
 function mew.writeFloat(address, value) end
 
----Log a formatted hex and ASCII dump of `size` bytes starting at `address` to `modthemew.log`.
----@param address integer Starting virtual memory address
----@param size integer Number of bytes to dump
+---Log and return a formatted hex and ASCII dump of `size` bytes starting at `address` (returns `""` if unreadable).
+---@param address integer|string Starting virtual memory address (integer or `"0x..."` hex string)
+---@param size? integer Number of bytes to dump (default `64`)
+---@return string dump Formatted hex and ASCII dump
 function mew.dumpMem(address, size) end
 
 ---Execute an engine console command directly through the captured command context (without opening the console UI). Check `mew.cmdReady()` first.

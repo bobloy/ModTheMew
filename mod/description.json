@@ -2,6 +2,6 @@
   "title": "ModTheMew",
   "author": "Bobloy",
   "version": "0.11.0",
-  "description": "Open-source hot-reload Lua & C-ABI modding framework (124 self-healing engine targets, 59 EventBus hooks, combat/status/passive/ability/resource mutators, House/economy/breeding, timers, native SWF buttons/toasts/confirm, hotkeys, text/audio/VFX & custom classes) and opt-in multiplayer suite (Retired-Cat Prestige Gauntlet, Live VS, Spectator Tournaments, Shared-HP Raids, Co-op on https://mp.mewvoice.com) for Mewgenics.",
+  "description": "Open-source hot-reload Lua & C-ABI v3 modding framework for Mewgenics v1.0, v1.1, and v1.2 beta (143 self-healing engine targets, 61 EventBus hooks, 79-export C-ABI v3 host, runtime RTTI Component TypeIDs, dual v1.1/v1.2 offsets, native Flash/SWF player UI, combat/status/passive/ability/resource mutators, House/inventory/shop/level-up/breeding, timers, hotkeys, text/audio/VFX & custom classes; pairs with the separate ModTheMew-MP companion plugin for online multiplayer).",
   "requirements": []
 }

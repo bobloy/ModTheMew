@@ -13,15 +13,15 @@ Subscribe to engine and cross-mod events with [`mod.prefix`](core_and_mods.md#mo
 !!! warning "Guard Against AI Speculative Previews"
     Mewgenics evaluates prospective attacks during AI turn planning. Inside [`combat.receiveDamage`](#event-combat-receivedamage), always guard side effects and mutations with `if ctx.isPreview then return end` unless you explicitly set `ctx.allowPreviewMutation = true`.
 
-## Categories (59 Built-In Events)
+## Categories (61 Built-In Events)
 
-<div class="api-jump-list"><a href="#cat-combat-turns">Combat Turn &amp; Action Lifecycle</a><a href="#cat-combat-damage">Damage, Healing, Statuses &amp; Death</a><a href="#cat-combat-board">Spawning, Movement &amp; Board Positioning</a><a href="#cat-campaign">Campaign, Shops, Level-Ups, Events &amp; Saves</a><a href="#cat-house">House, Cattery &amp; Breeding</a><a href="#cat-ui-audio">UI, Localization, Audio &amp; Popups</a><a href="#cat-classes">Custom Classes &amp; Compatibility</a><a href="#cat-multiplayer">Multiplayer, VS Arena &amp; Network</a></div>
+<div class="api-jump-list"><a href="#cat-combat-turns">Combat Turn &amp; Action Lifecycle</a><a href="#cat-combat-damage">Damage, Healing, Statuses &amp; Death</a><a href="#cat-combat-board">Spawning, Movement &amp; Board Positioning</a><a href="#cat-campaign">Campaign, Shops, Level-Ups, Events &amp; Saves</a><a href="#cat-house">House, Cattery &amp; Breeding</a><a href="#cat-ui-audio">UI, Localization, Audio &amp; Popups</a><a href="#cat-classes">Custom Classes &amp; Compatibility</a></div>
 
 ## Combat Turn & Action Lifecycle {: #cat-combat-turns }
 
 Hooks firing around turn transitions, player or AI action decisions, ability triggers, and dynamic tooltip evaluation.
 
-<div class="api-jump-list"><a href="#event-combat-nextturn">combat.nextTurn</a><a href="#event-combat-beginturn">combat.beginTurn</a><a href="#event-combat-endturn">combat.endTurn</a><a href="#event-combat-abilitytrigger">combat.abilityTrigger</a><a href="#event-combat-enqueueaction">combat.enqueueAction</a><a href="#event-combat-requestaction">combat.requestAction</a><a href="#event-combat-slotdynamicvalue">combat.slotDynamicValue</a><a href="#event-combat-fightend">combat.fightEnd</a></div>
+<div class="api-jump-list"><a href="#event-combat-nextturn">combat.nextTurn</a><a href="#event-combat-beginturn">combat.beginTurn</a><a href="#event-combat-endturn">combat.endTurn</a><a href="#event-combat-abilitytrigger">combat.abilityTrigger</a><a href="#event-combat-enqueueaction">combat.enqueueAction</a><a href="#event-combat-requestaction">combat.requestAction</a><a href="#event-combat-slotdynamicvalue">combat.slotDynamicValue</a><a href="#event-combat-fightend">combat.fightEnd</a><a href="#event-combat-battleend">combat.battleEnd</a><a href="#event-combat-wavecleared">combat.waveCleared</a><a href="#event-combat-catsdead">combat.catsDead</a></div>
 
 ```lua
 mod.prefix("combat.abilityTrigger", function(ctx)
@@ -242,6 +242,76 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 | `turnCount` *(optional)* | <span class="api-type">integer</span> | Total combat turns elapsed |
 | `boardHash` *(optional)* | <span class="api-type">string</span> | Final 16-char FNV-1a board hash |
 | `rngHash` *(optional)* | <span class="api-type">string</span> | Final 16-char combat RNG hash |
+
+</details>
+
+</div>
+
+### combat.battleEnd {: .api-event-heading #event-combat-battleend }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-mutable">mutable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-battleendevent">BattleEndEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires per character during end-of-battle cleanup. Prefix handlers can inspect or adjust `ctx.won`.
+
+**Mutable fields:** `won`
+
+<details markdown="1">
+<summary>Payload fields (BattleEndEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `character` | <span class="api-type">string</span> | Hex pointer to `Character*` |
+| `charPtr` | <span class="api-type">string</span> | Alias of `character` |
+| `characterName` | <span class="api-type">string</span> | Character display name |
+| `name` | <span class="api-type">string</span> | Alias of `characterName` |
+| `faction` | <span class="api-type">integer</span> | Character combat faction ID (`1`=allies/P1, `2`=enemies/P2) |
+| `won` | <span class="api-type">boolean</span> | Mutable in prefix: true when this unit's side won the battle |
+
+</details>
+
+</div>
+
+### combat.waveCleared {: .api-event-heading #event-combat-wavecleared }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-cancel">cancellable</span><span class="badge badge-mutable">mutable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-waveclearedevent">WaveClearedEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when the combat level checks whether the current enemy wave has been cleared. Override `ctx.cleared` in prefix or postfix to alter wave completion.
+
+**Mutable fields:** `cleared`
+
+<details markdown="1">
+<summary>Payload fields (WaveClearedEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `levelPtr` | <span class="api-type">string</span> | Hex pointer to `Level*` |
+| `cleared` *(optional)* | <span class="api-type">boolean</span> | Mutable in prefix and postfix: override whether the combat wave is cleared |
+
+</details>
+
+</div>
+
+### combat.catsDead {: .api-event-heading #event-combat-catsdead }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-cancel">cancellable</span><span class="badge badge-mutable">mutable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-catsdeadevent">CatsDeadEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when the combat level checks whether all player cats are dead. Override `ctx.allDead` in prefix or postfix to alter defeat evaluation.
+
+**Mutable fields:** `allDead`
+
+<details markdown="1">
+<summary>Payload fields (CatsDeadEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `levelPtr` | <span class="api-type">string</span> | Hex pointer to `Level*` |
+| `allDead` *(optional)* | <span class="api-type">boolean</span> | Mutable in prefix and postfix: override whether all player cats are dead |
 
 </details>
 
@@ -738,7 +808,7 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 
 Hooks spanning the overworld map, adventure departure, shops, level-up drafting, world event choices, inventory inserts, and `.sav` commits.
 
-<div class="api-jump-list"><a href="#event-adventurebox-placecat">adventureBox.placeCat</a><a href="#event-adventurebox-depart">adventureBox.depart</a><a href="#event-map-enternode">map.enterNode</a><a href="#event-shop-open">shop.open</a><a href="#event-shop-buyitem">shop.buyItem</a><a href="#event-shop-obtainitem">shop.obtainItem</a><a href="#event-levelup-generateoptions">levelUp.generateOptions</a><a href="#event-levelup-presentoptions">levelUp.presentOptions</a><a href="#event-levelup-selectoption">levelUp.selectOption</a><a href="#event-worldevent-setupoptions">worldEvent.setupOptions</a><a href="#event-worldevent-doresult">worldEvent.doResult</a><a href="#event-worldevent-chooseoption">worldEvent.chooseOption</a><a href="#event-inventory-itemadded">inventory.itemAdded</a><a href="#event-save-beforesave">save.beforeSave</a><a href="#event-save-aftersave">save.afterSave</a><a href="#event-save-afterload">save.afterLoad</a></div>
+<div class="api-jump-list"><a href="#event-adventurebox-placecat">adventureBox.placeCat</a><a href="#event-adventure-removecat">adventure.removeCat</a><a href="#event-adventurebox-depart">adventureBox.depart</a><a href="#event-map-enternode">map.enterNode</a><a href="#event-shop-open">shop.open</a><a href="#event-shop-buyitem">shop.buyItem</a><a href="#event-shop-obtainitem">shop.obtainItem</a><a href="#event-levelup-generateoptions">levelUp.generateOptions</a><a href="#event-levelup-presentoptions">levelUp.presentOptions</a><a href="#event-levelup-selectoption">levelUp.selectOption</a><a href="#event-worldevent-setupoptions">worldEvent.setupOptions</a><a href="#event-worldevent-doresult">worldEvent.doResult</a><a href="#event-worldevent-chooseoption">worldEvent.chooseOption</a><a href="#event-inventory-itemadded">inventory.itemAdded</a><a href="#event-save-open">save.open</a><a href="#event-save-beforesave">save.beforeSave</a><a href="#event-save-aftersave">save.afterSave</a><a href="#event-save-afterload">save.afterLoad</a></div>
 
 ```lua
 mod.postfix("shop.open", function(ctx)
@@ -768,6 +838,28 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 | `catName` *(optional)* | <span class="api-type">string</span> | Display name of the placed cat |
 | `slotIndex` *(optional)* | <span class="api-type">integer</span> | Target adventure party slot index |
 | `partyIds` *(optional)* | <span class="api-type">integer[]</span> | Save cat IDs in the departing adventure party |
+
+</details>
+
+</div>
+
+### adventure.removeCat {: .api-event-heading #event-adventure-removecat }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-cancel">cancellable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-adventureremovecatevent">AdventureRemoveCatEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when removing a staged cat from the adventure departure box. Prefix handlers can cancel removal.
+
+<details markdown="1">
+<summary>Payload fields (AdventureRemoveCatEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `boxPtr` | <span class="api-type">string</span> | Hex pointer to `ButchBox*` |
+| `houseCatPtr` | <span class="api-type">string</span> | Hex pointer to `HouseCat*` being removed |
+| `slotCount` | <span class="api-type">integer</span> | Occupied departure box slot count before removal |
+| `removed` | <span class="api-type">boolean</span> | Postfix result: true when the cat was removed |
 
 </details>
 
@@ -1072,6 +1164,26 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 
 </div>
 
+### save.open {: .api-event-heading #event-save-open }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-saveopenevent">SaveOpenEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when a campaign `.sav` database is opened or created.
+
+<details markdown="1">
+<summary>Payload fields (SaveOpenEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `savePtr` | <span class="api-type">string</span> | Hex pointer to `MewSaveFile*` |
+| `filename` | <span class="api-type">string</span> | Path or filename of the `.sav` database being opened or created |
+
+</details>
+
+</div>
+
 ### save.beforeSave {: .api-event-heading #event-save-beforesave }
 <div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-cancel">cancellable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-savelifecycleevent">SaveLifecycleEvent</a></span></div></div>
 <div class="api-body" markdown="1">
@@ -1137,9 +1249,9 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 
 ## House, Cattery & Breeding {: #cat-house }
 
-Hooks fired at the start and end of House days, when advancing days, when clicking the House Gauntlet button, and during cat mutations.
+Hooks fired at the start and end of House days, when advancing days, during House save/load, and during cat mutations.
 
-<div class="api-jump-list"><a href="#event-house-beginday">house.beginDay</a><a href="#event-house-endday">house.endDay</a><a href="#event-house-passday">house.passDay</a><a href="#event-house-gauntletbuttonclicked">house.gauntletButtonClicked</a><a href="#event-cat-mutate">cat.mutate</a></div>
+<div class="api-jump-list"><a href="#event-house-beginday">house.beginDay</a><a href="#event-house-endday">house.endDay</a><a href="#event-house-passday">house.passDay</a><a href="#event-house-save">house.save</a><a href="#event-house-load">house.load</a><a href="#event-cat-mutate">cat.mutate</a></div>
 
 ```lua
 mod.postfix("house.beginDay", function(ctx)
@@ -1209,11 +1321,45 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 
 </div>
 
-### house.gauntletButtonClicked {: .api-event-heading #event-house-gauntletbuttonclicked }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-postfix">postfix</span></div></div>
+### house.save {: .api-event-heading #event-house-save }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-housesaveloadevent">HouseSaveLoadEvent</a></span></div></div>
 <div class="api-body" markdown="1">
 
-Emitted when the player clicks the `GAUNTLET / MP` button in the House screen (`ctx.scene == "House"`).
+Fires when the House serializes its state to the campaign save file.
+
+<details markdown="1">
+<summary>Payload fields (HouseSaveLoadEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `housePtr` | <span class="api-type">string</span> | Hex pointer to live `House*` |
+| `savePtr` | <span class="api-type">string</span> | Hex pointer to `MewSaveFile*` |
+| `currentDay` | <span class="api-type">integer</span> | Current campaign day |
+
+</details>
+
+</div>
+
+### house.load {: .api-event-heading #event-house-load }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-housesaveloadevent">HouseSaveLoadEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when the House loads its state from the campaign save file.
+
+<details markdown="1">
+<summary>Payload fields (HouseSaveLoadEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `housePtr` | <span class="api-type">string</span> | Hex pointer to live `House*` |
+| `savePtr` | <span class="api-type">string</span> | Hex pointer to `MewSaveFile*` |
+| `currentDay` | <span class="api-type">integer</span> | Current campaign day |
+
+</details>
 
 </div>
 
@@ -1243,9 +1389,9 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 
 ## UI, Localization, Audio & Popups {: #cat-ui-audio }
 
-Hooks fired on scene transitions, tooltip layout, toast notifications, language switches, radio track skips, SFX playback, and native popups.
+Hooks fired on scene transitions, combat action menus, tooltip layout, toast notifications, confirmation prompts, language switches, radio track skips, SFX playback, and native popups.
 
-<div class="api-jump-list"><a href="#event-ui-scenechanged">ui.sceneChanged</a><a href="#event-ui-tooltip">ui.tooltip</a><a href="#event-ui-toast">ui.toast</a><a href="#event-text-languagechanged">text.languageChanged</a><a href="#event-audio-nextsong">audio.nextSong</a><a href="#event-audio-playsfx">audio.playSfx</a><a href="#event-popup-show">popup.show</a></div>
+<div class="api-jump-list"><a href="#event-ui-scenechanged">ui.sceneChanged</a><a href="#event-ui-tooltip">ui.tooltip</a><a href="#event-ui-toast">ui.toast</a><a href="#event-ui-combatmenushow">ui.combatMenuShow</a><a href="#event-ui-combatmenuhide">ui.combatMenuHide</a><a href="#event-ui-yesnoprompt">ui.yesNoPrompt</a><a href="#event-text-languagechanged">text.languageChanged</a><a href="#event-audio-nextsong">audio.nextSong</a><a href="#event-audio-playsfx">audio.playSfx</a><a href="#event-popup-show">popup.show</a></div>
 
 ```lua
 mod.postfix("ui.sceneChanged", function(ctx)
@@ -1299,6 +1445,67 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 <div class="api-body" markdown="1">
 
 Emitted whenever `mew.ui.toast` displays a timed notification banner.
+
+</div>
+
+### ui.combatMenuShow {: .api-event-heading #event-ui-combatmenushow }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-combatmenushowevent">CombatMenuShowEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when the tactical combat action menu opens for a character.
+
+<details markdown="1">
+<summary>Payload fields (CombatMenuShowEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `menuPtr` | <span class="api-type">string</span> | Hex pointer to `CombatMenu*` |
+| `character` | <span class="api-type">string</span> | Hex pointer to active `Character*` |
+| `charPtr` | <span class="api-type">string</span> | Alias of `character` |
+| `characterName` | <span class="api-type">string</span> | Active character display name |
+
+</details>
+
+</div>
+
+### ui.combatMenuHide {: .api-event-heading #event-ui-combatmenuhide }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-combatmenuhideevent">CombatMenuHideEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when the tactical combat action menu hides.
+
+<details markdown="1">
+<summary>Payload fields (CombatMenuHideEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `menuPtr` | <span class="api-type">string</span> | Hex pointer to `CombatMenu*` |
+
+</details>
+
+</div>
+
+### ui.yesNoPrompt {: .api-event-heading #event-ui-yesnoprompt }
+<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-yesnopromptevent">YesNoPromptEvent</a></span></div></div>
+<div class="api-body" markdown="1">
+
+Fires when an in-game Yes/No confirmation prompt opens.
+
+<details markdown="1">
+<summary>Payload fields (YesNoPromptEvent)</summary>
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `promptKey` | <span class="api-type">string</span> | Prompt localization key or message text |
+| `scenePtr` | <span class="api-type">string</span> | Hex pointer to parent `Scene*` |
+
+</details>
 
 </div>
 
@@ -1398,201 +1605,9 @@ Emitted when `mew.classes.validateCat` or pre-spawn checks detect a remote cat u
 
 </div>
 
-## Multiplayer, VS Arena & Network {: #cat-multiplayer }
-
-Hooks covering VS Arena match lifecycles, F9 VS Lobby launches, framed TCP/WebSocket messages, and Steam P2P packets.
-
-<div class="api-jump-list"><a href="#event-vs-matchstarted">vs.matchStarted</a><a href="#event-vs-matchended">vs.matchEnded</a><a href="#event-vs-lobby-launch">vs.lobby_launch</a><a href="#event-net-connected">net.connected</a><a href="#event-net-disconnected">net.disconnected</a><a href="#event-net-message">net.message</a><a href="#event-net-p2p">net.p2p</a></div>
-
-```lua
-mod.postfix("net.message", function(ctx)
-    if ctx.type == "MY_MOD_PING" then
-        mod.log("Ping from " .. tostring(ctx.remote) .. ": " .. tostring(ctx.payload))
-    end
-end)
-```
-
-### vs.matchStarted {: .api-event-heading #event-vs-matchstarted }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-vsmatchlifecycleevent">VsMatchLifecycleEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted after `mew.vs.startMatch` finishes spawning both retired-cat squads.
-
-<details markdown="1">
-<summary>Payload fields (VsMatchLifecycleEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `mode` | <span class="api-type">string</span> | VS match mode (`"hotseat"`, `"online_host"`, `"online_client"`, `"tournament_ai"`) |
-| `arenaPreset` *(optional)* | <span class="api-type">string</span> | Active symmetric arena preset ID |
-| `p1Count` | <span class="api-type">integer</span> | Initial P1 squad count |
-| `p2Count` | <span class="api-type">integer</span> | Initial P2 squad count |
-| `p1Alive` | <span class="api-type">integer</span> | Surviving P1 cats |
-| `p2Alive` | <span class="api-type">integer</span> | Surviving P2 cats |
-| `winnerTeam` *(optional)* | <span class="api-type">integer</span> | `0`=ongoing, `1`=P1, `2`=P2, `3`=draw |
-| `matchOver` *(optional)* | <span class="api-type">boolean</span> | True when match has finished |
-| `winnerLabel` *(optional)* | <span class="api-type">string</span> | Display label of the winning team |
-| `roundCount` *(optional)* | <span class="api-type">integer</span> | Number of completed rounds |
-| `humanP2` *(optional)* | <span class="api-type">boolean</span> | True when P2 uses human `PlayerBrain` control |
-| `tournamentAi` *(optional)* | <span class="api-type">boolean</span> | True when both squads use AI `GenericBrain` control |
-
-</details>
-
-</div>
-
-### vs.matchEnded {: .api-event-heading #event-vs-matchended }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-postfix">postfix</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-vsmatchlifecycleevent">VsMatchLifecycleEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted when one VS team reaches 0 alive cats and a winner (or draw) is determined.
-
-<details markdown="1">
-<summary>Payload fields (VsMatchLifecycleEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `mode` | <span class="api-type">string</span> | VS match mode (`"hotseat"`, `"online_host"`, `"online_client"`, `"tournament_ai"`) |
-| `arenaPreset` *(optional)* | <span class="api-type">string</span> | Active symmetric arena preset ID |
-| `p1Count` | <span class="api-type">integer</span> | Initial P1 squad count |
-| `p2Count` | <span class="api-type">integer</span> | Initial P2 squad count |
-| `p1Alive` | <span class="api-type">integer</span> | Surviving P1 cats |
-| `p2Alive` | <span class="api-type">integer</span> | Surviving P2 cats |
-| `winnerTeam` *(optional)* | <span class="api-type">integer</span> | `0`=ongoing, `1`=P1, `2`=P2, `3`=draw |
-| `matchOver` *(optional)* | <span class="api-type">boolean</span> | True when match has finished |
-| `winnerLabel` *(optional)* | <span class="api-type">string</span> | Display label of the winning team |
-| `roundCount` *(optional)* | <span class="api-type">integer</span> | Number of completed rounds |
-| `humanP2` *(optional)* | <span class="api-type">boolean</span> | True when P2 uses human `PlayerBrain` control |
-| `tournamentAi` *(optional)* | <span class="api-type">boolean</span> | True when both squads use AI `GenericBrain` control |
-
-</details>
-
-</div>
-
-### vs.lobby_launch {: .api-event-heading #event-vs-lobby-launch }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-cancel">cancellable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-vslobbylaunchevent">VsLobbyLaunchEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted when the player clicks Launch inside the F9 VS Lobby window.
-
-<details markdown="1">
-<summary>Payload fields (VsLobbyLaunchEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `mode` | <span class="api-type">string</span> | Selected lobby launch mode (`"hotseat"`, `"online_host"`, `"online_join"`, `"tournament_ai"`) |
-| `roomCode` | <span class="api-type">string</span> | 4-character relay room code (empty in offline modes) |
-| `seat` | <span class="api-type">integer</span> | Assigned local seat index (`1`..`4`) |
-| `isHost` | <span class="api-type">boolean</span> | True when local player is the match host |
-| `arena` | <span class="api-type">string</span> | Selected symmetric arena preset ID |
-| `serverUrl` | <span class="api-type">string</span> | Configured matchmaker server URL |
-| `p1` | <span class="api-type">number[]</span> | Selected P1 save cat IDs |
-| `p2` | <span class="api-type">number[]</span> | Selected P2 save cat IDs |
-
-</details>
-
-</div>
-
-### net.connected {: .api-event-heading #event-net-connected }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-custom">custom</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-netconnectionevent">NetConnectionEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted when a TCP peer or WebSocket relay room connects.
-
-<details markdown="1">
-<summary>Payload fields (NetConnectionEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `kind` | <span class="api-type">"connected" &#124; "disconnected" &#124; string</span> | Connection lifecycle state (`"connected"` or `"disconnected"`) |
-| `type` | <span class="api-type">string</span> | Wire message type (empty on lifecycle events) |
-| `payload` | <span class="api-type">string</span> | Optional connection detail |
-| `remote` | <span class="api-type">string</span> | Remote endpoint ("ip:port") |
-
-</details>
-
-</div>
-
-### net.disconnected {: .api-event-heading #event-net-disconnected }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-custom">custom</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-netconnectionevent">NetConnectionEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted when a TCP peer or WebSocket relay room disconnects.
-
-<details markdown="1">
-<summary>Payload fields (NetConnectionEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `kind` | <span class="api-type">"connected" &#124; "disconnected" &#124; string</span> | Connection lifecycle state (`"connected"` or `"disconnected"`) |
-| `type` | <span class="api-type">string</span> | Wire message type (empty on lifecycle events) |
-| `payload` | <span class="api-type">string</span> | Optional connection detail |
-| `remote` | <span class="api-type">string</span> | Remote endpoint ("ip:port") |
-
-</details>
-
-</div>
-
-### net.message {: .api-event-heading #event-net-message }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-prefix">prefix</span><span class="badge badge-postfix">postfix</span><span class="badge badge-cancel">cancellable</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-netmessageevent">NetMessageEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted for every incoming framed TCP or WebSocket relay application message.
-
-<details markdown="1">
-<summary>Payload fields (NetMessageEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `kind` | <span class="api-type">"message" &#124; string</span> | Always `"message"` for framed network messages |
-| `type` | <span class="api-type">string</span> | Application message type (for example, "VS_HELLO", "VS_ACTION") |
-| `payload` | <span class="api-type">string</span> | UTF-8 framed payload |
-| `remote` | <span class="api-type">string</span> | Sender endpoint ("ip:port") |
-| `isBinary` *(optional)* | <span class="api-type">boolean</span> | True when delivered via typed binary framing |
-| `rawHex` *(optional)* | <span class="api-type">string</span> | Uppercase hex of raw payload bytes |
-
-</details>
-
-</div>
-
-### net.p2p {: .api-event-heading #event-net-p2p }
-<div class="api-sig api-sig--event"><div class="api-badges" style="margin:0"><span class="badge badge-custom">custom</span></div><div class="api-sig-payload">Payload: <span class="api-type"><a href="#struct-netp2ppacketevent">NetP2pPacketEvent</a></span></div></div>
-<div class="api-body" markdown="1">
-
-Emitted when a Steamworks P2P or TCP fallback packet arrives via `mew.net.p2p`.
-
-<details markdown="1">
-<summary>Payload fields (NetP2pPacketEvent)</summary>
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `senderSteamId` | <span class="api-type">string</span> | Hex SteamID64 (`"0x..."`) |
-| `remote` | <span class="api-type">string</span> | Sender endpoint (`"steam:0x..."` or `"tcp"`) |
-| `channel` | <span class="api-type">integer</span> | Steam networking channel |
-| `size` | <span class="api-type">integer</span> | Packet byte length |
-| `payload` | <span class="api-type">string</span> | UTF-8 decoded packet text |
-| `rawHex` | <span class="api-type">string</span> | Uppercase hex of raw packet bytes |
-
-</details>
-
-</div>
-
 ## Payload Structs
 
-<div class="api-jump-list"><a href="#struct-hookeventbase">HookEventBase</a><a href="#struct-nextturnevent">NextTurnEvent</a><a href="#struct-beginturnevent">BeginTurnEvent</a><a href="#struct-endturnevent">EndTurnEvent</a><a href="#struct-abilitytriggerevent">AbilityTriggerEvent</a><a href="#struct-enqueueactionevent">EnqueueActionEvent</a><a href="#struct-requestactionevent">RequestActionEvent</a><a href="#struct-slotdynamicvalueevent">SlotDynamicValueEvent</a><a href="#struct-catspawnedevent">CatSpawnedEvent</a><a href="#struct-receivedamageevent">ReceiveDamageEvent</a><a href="#struct-applystatusevent">ApplyStatusEvent</a><a href="#struct-removestatusevent">RemoveStatusEvent</a><a href="#struct-characterdieevent">CharacterDieEvent</a><a href="#struct-corpsepopevent">CorpsePopEvent</a><a href="#struct-spawncharacterevent">SpawnCharacterEvent</a><a href="#struct-fightendevent">FightEndEvent</a><a href="#struct-vsmatchlifecycleevent">VsMatchLifecycleEvent</a><a href="#struct-vslobbylaunchevent">VsLobbyLaunchEvent</a><a href="#struct-netp2ppacketevent">NetP2pPacketEvent</a><a href="#struct-netconnectionevent">NetConnectionEvent</a><a href="#struct-netmessageevent">NetMessageEvent</a><a href="#struct-housepassdayevent">HousePassDayEvent</a><a href="#struct-adventureboxevent">AdventureBoxEvent</a><a href="#struct-mapenternodeevent">MapEnterNodeEvent</a><a href="#struct-shopbuyitemevent">ShopBuyItemEvent</a><a href="#struct-levelupoptionevent">LevelUpOptionEvent</a><a href="#struct-worldeventchoiceevent">WorldEventChoiceEvent</a><a href="#struct-savelifecycleevent">SaveLifecycleEvent</a><a href="#struct-uiscenechangedevent">UiSceneChangedEvent</a><a href="#struct-popupshowevent">PopupShowEvent</a><a href="#struct-spawndefevent">SpawnDefEvent</a><a href="#struct-combatmoveevent">CombatMoveEvent</a><a href="#struct-combatfacingchangedevent">CombatFacingChangedEvent</a><a href="#struct-combathealevent">CombatHealEvent</a><a href="#struct-levelupgenerateoptionsevent">LevelUpGenerateOptionsEvent</a><a href="#struct-worldeventsetupoptionsevent">WorldEventSetupOptionsEvent</a><a href="#struct-shopopenevent">ShopOpenEvent</a><a href="#struct-shopobtainitemevent">ShopObtainItemEvent</a><a href="#struct-housedayevent">HouseDayEvent</a><a href="#struct-catmutateevent">CatMutateEvent</a><a href="#struct-inventoryitemaddedevent">InventoryItemAddedEvent</a><a href="#struct-uitooltipevent">UiTooltipEvent</a><a href="#struct-textlanguagechangedevent">TextLanguageChangedEvent</a><a href="#struct-audionextsongevent">AudioNextSongEvent</a></div>
+<div class="api-jump-list"><a href="#struct-hookeventbase">HookEventBase</a><a href="#struct-nextturnevent">NextTurnEvent</a><a href="#struct-beginturnevent">BeginTurnEvent</a><a href="#struct-endturnevent">EndTurnEvent</a><a href="#struct-abilitytriggerevent">AbilityTriggerEvent</a><a href="#struct-enqueueactionevent">EnqueueActionEvent</a><a href="#struct-requestactionevent">RequestActionEvent</a><a href="#struct-slotdynamicvalueevent">SlotDynamicValueEvent</a><a href="#struct-catspawnedevent">CatSpawnedEvent</a><a href="#struct-receivedamageevent">ReceiveDamageEvent</a><a href="#struct-applystatusevent">ApplyStatusEvent</a><a href="#struct-removestatusevent">RemoveStatusEvent</a><a href="#struct-characterdieevent">CharacterDieEvent</a><a href="#struct-corpsepopevent">CorpsePopEvent</a><a href="#struct-spawncharacterevent">SpawnCharacterEvent</a><a href="#struct-fightendevent">FightEndEvent</a><a href="#struct-housepassdayevent">HousePassDayEvent</a><a href="#struct-adventureboxevent">AdventureBoxEvent</a><a href="#struct-mapenternodeevent">MapEnterNodeEvent</a><a href="#struct-shopbuyitemevent">ShopBuyItemEvent</a><a href="#struct-levelupoptionevent">LevelUpOptionEvent</a><a href="#struct-worldeventchoiceevent">WorldEventChoiceEvent</a><a href="#struct-savelifecycleevent">SaveLifecycleEvent</a><a href="#struct-uiscenechangedevent">UiSceneChangedEvent</a><a href="#struct-popupshowevent">PopupShowEvent</a><a href="#struct-spawndefevent">SpawnDefEvent</a><a href="#struct-combatmoveevent">CombatMoveEvent</a><a href="#struct-combatfacingchangedevent">CombatFacingChangedEvent</a><a href="#struct-combathealevent">CombatHealEvent</a><a href="#struct-levelupgenerateoptionsevent">LevelUpGenerateOptionsEvent</a><a href="#struct-worldeventsetupoptionsevent">WorldEventSetupOptionsEvent</a><a href="#struct-shopopenevent">ShopOpenEvent</a><a href="#struct-shopobtainitemevent">ShopObtainItemEvent</a><a href="#struct-housedayevent">HouseDayEvent</a><a href="#struct-catmutateevent">CatMutateEvent</a><a href="#struct-inventoryitemaddedevent">InventoryItemAddedEvent</a><a href="#struct-uitooltipevent">UiTooltipEvent</a><a href="#struct-textlanguagechangedevent">TextLanguageChangedEvent</a><a href="#struct-audionextsongevent">AudioNextSongEvent</a><a href="#struct-battleendevent">BattleEndEvent</a><a href="#struct-waveclearedevent">WaveClearedEvent</a><a href="#struct-catsdeadevent">CatsDeadEvent</a><a href="#struct-adventureremovecatevent">AdventureRemoveCatEvent</a><a href="#struct-housesaveloadevent">HouseSaveLoadEvent</a><a href="#struct-saveopenevent">SaveOpenEvent</a><a href="#struct-combatmenushowevent">CombatMenuShowEvent</a><a href="#struct-combatmenuhideevent">CombatMenuHideEvent</a><a href="#struct-yesnopromptevent">YesNoPromptEvent</a></div>
 
 ### HookEventBase {: .api-struct-heading #struct-hookeventbase }
 <div class="api-body" markdown="1">
@@ -1897,92 +1912,6 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 | `turnCount` *(optional)* | <span class="api-type">integer</span> | Total combat turns elapsed |
 | `boardHash` *(optional)* | <span class="api-type">string</span> | Final 16-char FNV-1a board hash |
 | `rngHash` *(optional)* | <span class="api-type">string</span> | Final 16-char combat RNG hash |
-
-</div>
-
-### VsMatchLifecycleEvent {: .api-struct-heading #struct-vsmatchlifecycleevent }
-<div class="api-body" markdown="1">
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `mode` | <span class="api-type">string</span> | VS match mode (`"hotseat"`, `"online_host"`, `"online_client"`, `"tournament_ai"`) |
-| `arenaPreset` *(optional)* | <span class="api-type">string</span> | Active symmetric arena preset ID |
-| `p1Count` | <span class="api-type">integer</span> | Initial P1 squad count |
-| `p2Count` | <span class="api-type">integer</span> | Initial P2 squad count |
-| `p1Alive` | <span class="api-type">integer</span> | Surviving P1 cats |
-| `p2Alive` | <span class="api-type">integer</span> | Surviving P2 cats |
-| `winnerTeam` *(optional)* | <span class="api-type">integer</span> | `0`=ongoing, `1`=P1, `2`=P2, `3`=draw |
-| `matchOver` *(optional)* | <span class="api-type">boolean</span> | True when match has finished |
-| `winnerLabel` *(optional)* | <span class="api-type">string</span> | Display label of the winning team |
-| `roundCount` *(optional)* | <span class="api-type">integer</span> | Number of completed rounds |
-| `humanP2` *(optional)* | <span class="api-type">boolean</span> | True when P2 uses human `PlayerBrain` control |
-| `tournamentAi` *(optional)* | <span class="api-type">boolean</span> | True when both squads use AI `GenericBrain` control |
-
-</div>
-
-### VsLobbyLaunchEvent {: .api-struct-heading #struct-vslobbylaunchevent }
-<div class="api-body" markdown="1">
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `mode` | <span class="api-type">string</span> | Selected lobby launch mode (`"hotseat"`, `"online_host"`, `"online_join"`, `"tournament_ai"`) |
-| `roomCode` | <span class="api-type">string</span> | 4-character relay room code (empty in offline modes) |
-| `seat` | <span class="api-type">integer</span> | Assigned local seat index (`1`..`4`) |
-| `isHost` | <span class="api-type">boolean</span> | True when local player is the match host |
-| `arena` | <span class="api-type">string</span> | Selected symmetric arena preset ID |
-| `serverUrl` | <span class="api-type">string</span> | Configured matchmaker server URL |
-| `p1` | <span class="api-type">number[]</span> | Selected P1 save cat IDs |
-| `p2` | <span class="api-type">number[]</span> | Selected P2 save cat IDs |
-
-</div>
-
-### NetP2pPacketEvent {: .api-struct-heading #struct-netp2ppacketevent }
-<div class="api-body" markdown="1">
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `senderSteamId` | <span class="api-type">string</span> | Hex SteamID64 (`"0x..."`) |
-| `remote` | <span class="api-type">string</span> | Sender endpoint (`"steam:0x..."` or `"tcp"`) |
-| `channel` | <span class="api-type">integer</span> | Steam networking channel |
-| `size` | <span class="api-type">integer</span> | Packet byte length |
-| `payload` | <span class="api-type">string</span> | UTF-8 decoded packet text |
-| `rawHex` | <span class="api-type">string</span> | Uppercase hex of raw packet bytes |
-
-</div>
-
-### NetConnectionEvent {: .api-struct-heading #struct-netconnectionevent }
-<div class="api-body" markdown="1">
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `kind` | <span class="api-type">"connected" &#124; "disconnected" &#124; string</span> | Connection lifecycle state (`"connected"` or `"disconnected"`) |
-| `type` | <span class="api-type">string</span> | Wire message type (empty on lifecycle events) |
-| `payload` | <span class="api-type">string</span> | Optional connection detail |
-| `remote` | <span class="api-type">string</span> | Remote endpoint ("ip:port") |
-
-</div>
-
-### NetMessageEvent {: .api-struct-heading #struct-netmessageevent }
-<div class="api-body" markdown="1">
-
-Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
-
-| Field | Type | Description |
-|---|---|---|
-| `kind` | <span class="api-type">"message" &#124; string</span> | Always `"message"` for framed network messages |
-| `type` | <span class="api-type">string</span> | Application message type (for example, "VS_HELLO", "VS_ACTION") |
-| `payload` | <span class="api-type">string</span> | UTF-8 framed payload |
-| `remote` | <span class="api-type">string</span> | Sender endpoint ("ip:port") |
-| `isBinary` *(optional)* | <span class="api-type">boolean</span> | True when delivered via typed binary framing |
-| `rawHex` *(optional)* | <span class="api-type">string</span> | Uppercase hex of raw payload bytes |
 
 </div>
 
@@ -2315,5 +2244,121 @@ Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a>
 |---|---|---|
 | `mewsicPtr` | <span class="api-type">string</span> | Hex pointer to `MewsicController*` |
 | `fadeSeconds` | <span class="api-type">number</span> | Crossfade duration in seconds |
+
+</div>
+
+### BattleEndEvent {: .api-struct-heading #struct-battleendevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `character` | <span class="api-type">string</span> | Hex pointer to `Character*` |
+| `charPtr` | <span class="api-type">string</span> | Alias of `character` |
+| `characterName` | <span class="api-type">string</span> | Character display name |
+| `name` | <span class="api-type">string</span> | Alias of `characterName` |
+| `faction` | <span class="api-type">integer</span> | Character combat faction ID (`1`=allies/P1, `2`=enemies/P2) |
+| `won` | <span class="api-type">boolean</span> | Mutable in prefix: true when this unit's side won the battle |
+
+</div>
+
+### WaveClearedEvent {: .api-struct-heading #struct-waveclearedevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `levelPtr` | <span class="api-type">string</span> | Hex pointer to `Level*` |
+| `cleared` *(optional)* | <span class="api-type">boolean</span> | Mutable in prefix and postfix: override whether the combat wave is cleared |
+
+</div>
+
+### CatsDeadEvent {: .api-struct-heading #struct-catsdeadevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `levelPtr` | <span class="api-type">string</span> | Hex pointer to `Level*` |
+| `allDead` *(optional)* | <span class="api-type">boolean</span> | Mutable in prefix and postfix: override whether all player cats are dead |
+
+</div>
+
+### AdventureRemoveCatEvent {: .api-struct-heading #struct-adventureremovecatevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `boxPtr` | <span class="api-type">string</span> | Hex pointer to `ButchBox*` |
+| `houseCatPtr` | <span class="api-type">string</span> | Hex pointer to `HouseCat*` being removed |
+| `slotCount` | <span class="api-type">integer</span> | Occupied departure box slot count before removal |
+| `removed` | <span class="api-type">boolean</span> | Postfix result: true when the cat was removed |
+
+</div>
+
+### HouseSaveLoadEvent {: .api-struct-heading #struct-housesaveloadevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `housePtr` | <span class="api-type">string</span> | Hex pointer to live `House*` |
+| `savePtr` | <span class="api-type">string</span> | Hex pointer to `MewSaveFile*` |
+| `currentDay` | <span class="api-type">integer</span> | Current campaign day |
+
+</div>
+
+### SaveOpenEvent {: .api-struct-heading #struct-saveopenevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `savePtr` | <span class="api-type">string</span> | Hex pointer to `MewSaveFile*` |
+| `filename` | <span class="api-type">string</span> | Path or filename of the `.sav` database being opened or created |
+
+</div>
+
+### CombatMenuShowEvent {: .api-struct-heading #struct-combatmenushowevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `menuPtr` | <span class="api-type">string</span> | Hex pointer to `CombatMenu*` |
+| `character` | <span class="api-type">string</span> | Hex pointer to active `Character*` |
+| `charPtr` | <span class="api-type">string</span> | Alias of `character` |
+| `characterName` | <span class="api-type">string</span> | Active character display name |
+
+</div>
+
+### CombatMenuHideEvent {: .api-struct-heading #struct-combatmenuhideevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `menuPtr` | <span class="api-type">string</span> | Hex pointer to `CombatMenu*` |
+
+</div>
+
+### YesNoPromptEvent {: .api-struct-heading #struct-yesnopromptevent }
+<div class="api-body" markdown="1">
+
+Extends <span class="api-type"><a href="#struct-hookeventbase">HookEventBase</a></span>.
+
+| Field | Type | Description |
+|---|---|---|
+| `promptKey` | <span class="api-type">string</span> | Prompt localization key or message text |
+| `scenePtr` | <span class="api-type">string</span> | Hex pointer to parent `Scene*` |
 
 </div>

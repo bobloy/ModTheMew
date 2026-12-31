@@ -21,17 +21,18 @@ if REPO_ROOT not in sys.path:
 
 
 REQUIRED_TEST_MODULES = (
-    "test_coop_campaign.py",
+    "test_abi_v3_and_core_split.py",
     "test_hooks_and_static_guards.py",
     "test_lua_types_and_mods.py",
     "test_manifests_and_gon.py",
-    "test_mp_bridge.py",
+    "test_native_swf_ui.py",
+    "test_overlay_imgui.py",
     "test_phase6_polish.py",
     "test_save_lz4_parser.py",
-    "test_v080_tournaments_and_raids.py",
-    "test_v090_prestige_gauntlet.py",
     "test_v0100_custom_classes.py",
     "test_v0110_lua_sdk.py",
+    "test_v0120_api_expansion.py",
+    "test_v12_compatibility.py",
 )
 
 

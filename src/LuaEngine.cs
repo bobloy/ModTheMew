@@ -27,7 +27,7 @@ public static class LuaEngine
         ModTheMewCore.Log("[Lua] Initializing MoonSharp...");
         _gameSize = gameSize;
 
-        // Register CoreBridge API v2 callbacks with ModTheMewBoot.dll
+        // Register CoreBridge API v3 callbacks with ModTheMewBoot.dll
         CoreBridge.RegisterWithBootHost();
 
         // Find scripts directory (next to the game exe; AppContext.BaseDirectory is NativeAOT-safe)
@@ -44,14 +44,21 @@ public static class LuaEngine
 
         lock (_luaLock)
         {
-            RebuildVmLocked(gameBase, gameSize);
+            InitializeVmApiLocked(gameBase, gameSize);
+        }
+
+        // Signal ModTheMewBoot.dll that core hooks & Lua `mew` table are ready so <boot_dir>\plugins\*.dll
+        // initialize and register their Lua bindings BEFORE ModRegistry.LoadAll() executes any Lua mod!
+        CoreBridge.NotifyBootHostReady();
+
+        lock (_luaLock)
+        {
+            if (_lua != null)
+                ModRegistry.LoadAll(_lua, _scriptsDir);
         }
 
         // Set up hot-reload watcher (watches packaged folders + loose scripts)
         SetupWatcher();
-
-        // Signal ModTheMewBoot.dll that core hooks & Lua VM are ready so <boot_dir>\plugins\*.dll load
-        CoreBridge.NotifyBootHostReady();
         HudBridge.RefreshStatus();
 
         ModTheMewCore.Log("[Lua] Engine ready");
@@ -63,21 +70,24 @@ public static class LuaEngine
         lock (_luaLock)
         {
             if (_lua == null && string.IsNullOrEmpty(_scriptsDir)) return;
-            RebuildVmLocked(ModTheMewCore.GameBase, _gameSize);
+            InitializeVmApiLocked(ModTheMewCore.GameBase, _gameSize);
+            if (_lua != null)
+                ModRegistry.LoadAll(_lua, _scriptsDir);
         }
         HudBridge.RefreshStatus();
     }
 
-    private static void RebuildVmLocked(nint gameBase, int gameSize)
+    private static void InitializeVmApiLocked(nint gameBase, int gameSize)
     {
         _eventCallbacks.Clear();
         EventBus.Clear();
+        HudBridge.OverlayClearLuaPanels();
+        NativeSwfUi.ClearLuaOwnedUi();
 
         _lua = new Script(CoreModules.Preset_Complete);
         // Note: MoonSharp UserData reflection doesn't work with NativeAOT.
         // All Lua objects use plain Tables with explicit field mapping instead.
         RegisterApi(gameBase, gameSize);
-        ModRegistry.LoadAll(_lua, _scriptsDir);
     }
 
     // ── API Registration ─────────────────────────────────────────────
@@ -126,46 +136,67 @@ public static class LuaEngine
             }
         });
 
-        // mew.readInt(address) — read a 32-bit int from game memory
-        mew["readInt"] = (Func<long, int>)(addr =>
+        // mew.readInt(address) — read a 32-bit int from game memory (accepts hex/decimal string or integer; safe null guard)
+        mew["readInt"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            unsafe { return *(int*)(nint)addr; }
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr) || !ModTheMewCore.IsReadablePub(addr, 4))
+                return DynValue.NewNumber(0);
+            unsafe { return DynValue.NewNumber(*(int*)addr); }
         });
 
-        // mew.readFloat(address) — read a float from game memory
-        mew["readFloat"] = (Func<long, float>)(addr =>
+        // mew.readFloat(address) — read a float from game memory (accepts hex/decimal string or integer; safe null guard)
+        mew["readFloat"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            unsafe { return *(float*)(nint)addr; }
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr) || !ModTheMewCore.IsReadablePub(addr, 4))
+                return DynValue.NewNumber(0.0);
+            unsafe { return DynValue.NewNumber(*(float*)addr); }
         });
 
-        // mew.readLong(address) — read a 64-bit int from game memory
-        mew["readLong"] = (Func<long, long>)(addr =>
+        // mew.readLong(address) — read a 64-bit int from game memory (accepts hex/decimal string or integer; safe null guard)
+        mew["readLong"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            unsafe { return *(long*)(nint)addr; }
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr) || !ModTheMewCore.IsReadablePub(addr, 8))
+                return DynValue.NewNumber(0);
+            unsafe { return DynValue.NewNumber(*(long*)addr); }
         });
 
-        // mew.readString(address, maxLen) — read ASCII string from memory
-        mew["readString"] = (Func<long, int, string>)((addr, maxLen) =>
+        // mew.readString(address, maxLen) — read ASCII string from memory (accepts hex/decimal string or integer)
+        mew["readString"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr))
+                return DynValue.NewString("");
+            int maxLen = args.Count >= 2 && args[1].Type == DataType.Number ? Math.Clamp((int)args[1].Number, 0, 4096) : 256;
+            if (maxLen <= 0 || !ModTheMewCore.IsReadablePub(addr, 1))
+                return DynValue.NewString("");
             unsafe
             {
-                byte* ptr = (byte*)(nint)addr;
+                byte* ptr = (byte*)addr;
                 int len = 0;
-                while (len < maxLen && ptr[len] != 0) len++;
-                return System.Text.Encoding.ASCII.GetString(ptr, len);
+                while (len < maxLen && ModTheMewCore.IsReadablePub(addr + len, 1) && ptr[len] != 0) len++;
+                return DynValue.NewString(System.Text.Encoding.ASCII.GetString(ptr, len));
             }
         });
 
         // mew.writeInt(address, value)
-        mew["writeInt"] = (Action<long, int>)((addr, val) =>
+        mew["writeInt"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            unsafe { *(int*)(nint)addr = val; }
+            if (args.Count < 2 || !TryParseLuaAddr(args[0], out nint addr) || args[1].Type != DataType.Number)
+                return DynValue.NewBoolean(false);
+            if (!ModTheMewCore.IsReadablePub(addr, 4))
+                return DynValue.NewBoolean(false);
+            unsafe { *(int*)addr = (int)args[1].Number; }
+            return DynValue.NewBoolean(true);
         });
 
         // mew.writeFloat(address, value)
-        mew["writeFloat"] = (Action<long, float>)((addr, val) =>
+        mew["writeFloat"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            unsafe { *(float*)(nint)addr = val; }
+            if (args.Count < 2 || !TryParseLuaAddr(args[0], out nint addr) || args[1].Type != DataType.Number)
+                return DynValue.NewBoolean(false);
+            if (!ModTheMewCore.IsReadablePub(addr, 4))
+                return DynValue.NewBoolean(false);
+            unsafe { *(float*)addr = (float)args[1].Number; }
+            return DynValue.NewBoolean(true);
         });
 
         // mew.probeCats() — scan for MewDirector and read cat data
@@ -197,12 +228,18 @@ public static class LuaEngine
             ModTheMewCore.Log($"[Lua] Registered callback for event '{name}'");
         });
 
-        // mew.dumpMem(address, size) — hex dump of memory region
-        mew["dumpMem"] = (Action<long, int>)((addr, size) =>
+        // mew.dumpMem(address, size) — hex dump of memory region (logs & returns formatted dump; safe guard)
+        mew["dumpMem"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr))
+                return DynValue.NewString("");
+            int size = args.Count >= 2 && args[1].Type == DataType.Number ? Math.Clamp((int)args[1].Number, 0, 4096) : 64;
+            if (size <= 0 || !ModTheMewCore.IsReadablePub(addr, size))
+                return DynValue.NewString("");
+            var sb = new System.Text.StringBuilder();
             unsafe
             {
-                byte* p = (byte*)(nint)addr;
+                byte* p = (byte*)addr;
                 for (int row = 0; row < size; row += 16)
                 {
                     string hex = $"0x{addr + row:X}: ";
@@ -213,18 +250,30 @@ public static class LuaEngine
                         hex += $"{b:X2} ";
                         ascii += (b >= 0x20 && b < 0x7F) ? (char)b : '.';
                     }
-                    ModTheMewCore.Log($"[dump] {hex}{ascii}|");
+                    string line = $"{hex}{ascii}|";
+                    ModTheMewCore.Log($"[dump] {line}");
+                    if (sb.Length > 0) sb.Append('\n');
+                    sb.Append(line);
                 }
             }
+            return DynValue.NewString(sb.ToString());
         });
 
-        // mew.readGString(address) — read a glaiel::string from memory
-        mew["readGString"] = (Func<long, string>)(addr =>
-            GameData.ReadGString((nint)addr));
+        // mew.readGString(address) — read a glaiel::string from memory (safe guard)
+        mew["readGString"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr) || !ModTheMewCore.IsReadablePub(addr, 32))
+                return DynValue.NewString("");
+            return DynValue.NewString(GameData.ReadGString(addr));
+        });
 
-        // mew.readWString(address) — read a glaiel::wstring from memory
-        mew["readWString"] = (Func<long, string>)(addr =>
-            GameData.ReadWString((nint)addr));
+        // mew.readWString(address) — read a glaiel::wstring from memory (safe guard)
+        mew["readWString"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || !TryParseLuaAddr(args[0], out nint addr) || !ModTheMewCore.IsReadablePub(addr, 32))
+                return DynValue.NewString("");
+            return DynValue.NewString(GameData.ReadWString(addr));
+        });
 
         // ── Cat Database API ──────────────────────────────────────────
         var cats = new Table(_lua);
@@ -328,7 +377,8 @@ public static class LuaEngine
             return result;
         });
 
-        // mew.game.inventory() — TODO: implement inventory reading
+        // mew.game.inventory() — summary snapshot of live adventure inventory (alias for mew.inventory.state())
+        game["inventory"] = (Func<Table>)(() => BuildInventoryStateTable(_lua));
 
         // mew.cmd(command) — execute a console command directly (bypasses console UI!)
         mew["cmd"] = (Action<string>)((command) =>
@@ -373,15 +423,20 @@ public static class LuaEngine
             t["hp"] = p.hp; t["maxHp"] = p.maxHp;
             t["barrierHp"] = p.barrierHp; t["lives"] = p.lives;
             t["isDead"] = p.isDead; t["isPlayer"] = p.isPlayer;
+            t["countAsDead"] = ModSdkExtensions.ReadCharByte(addr, CombatHooks.CHAR_COUNT_AS_DEAD) != 0;
+            t["possiblyReviving"] = ModSdkExtensions.ReadCharByte(addr, CombatHooks.CHAR_POSSIBLY_REVIVING) != 0;
+            t["passivesDead"] = ModSdkExtensions.ReadCharByte(addr, CombatHooks.CHAR_PASSIVES_DEAD) != 0;
+            t["diedToDamage"] = ModSdkExtensions.ReadCharByte(addr, CombatHooks.CHAR_DIED_TO_DAMAGE) != 0;
+            t["isSummon"] = ModSdkExtensions.ReadCharByte(addr, CombatHooks.CHAR_IS_SUMMON) != 0;
             t["type"] = p.type; t["isEnemy"] = p.isEnemy;
             t["isCat"] = p.isCat; t["isObject"] = p.isObject;
             t["isStatic"] = p.isStatic; t["isRealCombatant"] = p.isRealCombatant;
-            t["faction"] = SyncEngine.GetFaction(addr);
-            if (SyncEngine.TryGetTile(addr, out int tx, out int ty))
+            t["faction"] = CoreCombatUtil.GetFaction(addr);
+            if (CoreCombatUtil.TryGetTile(addr, out int tx, out int ty))
             {
                 t["tileX"] = tx; t["tileY"] = ty;
             }
-            if (SyncEngine.TryGetFacing(addr, out int fx, out int fy))
+            if (CoreCombatUtil.TryGetFacing(addr, out int fx, out int fy))
             {
                 t["facingX"] = fx; t["facingY"] = fy;
             }
@@ -390,9 +445,12 @@ public static class LuaEngine
             t["buffedStr"] = p.buffedStr; t["buffedDex"] = p.buffedDex;
             t["buffedCon"] = p.buffedCon; t["buffedInt"] = p.buffedInt;
             t["buffedSpd"] = p.buffedSpd;
-            t["baseMovement"] = p.baseMovement; t["initiative"] = p.initiative;
+            t["baseMovement"] = p.baseMovement; t["baseMove"] = p.baseMovement;
+            t["initiative"] = p.initiative;
             t["manaRegen"] = p.manaRegen; t["hpRegen"] = p.hpRegen;
             t["maxMana"] = p.maxMana; t["critChance"] = p.critChance;
+            t["basicMovesUsed"] = ModSdkExtensions.ReadCharInt(addr, CombatHooks.CHAR_BASIC_MOVES_USED);
+            t["spellsUsed"] = ModSdkExtensions.ReadCharInt(addr, CombatHooks.CHAR_SPELLS_USED);
             t["isChampion"] = p.isChampion; t["isElite"] = p.isElite;
             return t;
         };
@@ -520,7 +578,7 @@ public static class LuaEngine
 
         // mew.combat.activeFighter() — who is currently acting
         combat["activeFighter"] = (Func<string>)(() =>
-            string.IsNullOrEmpty(VsHooks.ActiveTurnTaker) ? CombatHooks.LastActiveFighterName : VsHooks.ActiveTurnTaker);
+            string.IsNullOrEmpty(CoreCombatUtil.ActiveTurnTaker) ? CombatHooks.LastActiveFighterName : CoreCombatUtil.ActiveTurnTaker);
 
         // mew.combat.inspect([nameOrHexPtr]) — deep Character*, CatData*, Ability, and Entity ECS Component* inspection
         combat["inspect"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
@@ -533,9 +591,9 @@ public static class LuaEngine
             }
             else
             {
-                targetPtr = VsHooks.ActiveTurnCharPtr != 0
-                    ? VsHooks.ActiveTurnCharPtr
-                    : CombatHooks.ResolveFighterPtr(VsHooks.ActiveTurnTaker);
+                targetPtr = CoreCombatUtil.ActiveTurnCharPtr != 0
+                    ? CoreCombatUtil.ActiveTurnCharPtr
+                    : CombatHooks.ResolveFighterPtr(CoreCombatUtil.ActiveTurnTaker);
             }
 
             if (targetPtr == 0) return DynValue.Nil;
@@ -556,7 +614,7 @@ public static class LuaEngine
         combat["tile"] = (Func<string, Table?>)((name) =>
         {
             nint addr = CombatHooks.ResolveFighterPtr(name);
-            if (addr == 0 || !SyncEngine.TryGetTile(addr, out int tx, out int ty)) return null;
+            if (addr == 0 || !CoreCombatUtil.TryGetTile(addr, out int tx, out int ty)) return null;
             var t = new Table(_lua);
             t["x"] = tx; t["y"] = ty;
             return t;
@@ -566,7 +624,7 @@ public static class LuaEngine
         combat["facing"] = (Func<string, Table?>)((name) =>
         {
             nint addr = CombatHooks.ResolveFighterPtr(name);
-            if (addr == 0 || !SyncEngine.TryGetFacing(addr, out int fx, out int fy)) return null;
+            if (addr == 0 || !CoreCombatUtil.TryGetFacing(addr, out int fx, out int fy)) return null;
             var t = new Table(_lua);
             t["x"] = fx; t["y"] = fy;
             return t;
@@ -576,21 +634,21 @@ public static class LuaEngine
         combat["setFacing"] = (Func<string, int, int, bool>)((name, dx, dy) =>
         {
             nint addr = CombatHooks.ResolveFighterPtr(name);
-            return addr != 0 && SyncEngine.SetFacing(addr, dx, dy);
+            return addr != 0 && CoreCombatUtil.SetFacing(addr, dx, dy);
         });
 
         // mew.combat.faction(nameOrPtr) -> int (1=allies, 2=enemies, ...)
         combat["faction"] = (Func<string, int>)((name) =>
         {
             nint addr = CombatHooks.ResolveFighterPtr(name);
-            return addr != 0 ? SyncEngine.GetFaction(addr) : -1;
+            return addr != 0 ? CoreCombatUtil.GetFaction(addr) : -1;
         });
 
         // mew.combat.setFaction(nameOrPtr, faction)
         combat["setFaction"] = (Func<string, int, bool>)((name, faction) =>
         {
             nint addr = CombatHooks.ResolveFighterPtr(name);
-            return addr != 0 && SyncEngine.SetFaction(addr, faction);
+            return addr != 0 && CoreCombatUtil.SetFaction(addr, faction);
         });
 
         // mew.combat.moveUnit(nameOrPtr, x, y)
@@ -642,7 +700,7 @@ public static class LuaEngine
                 return DynValue.NewTable(tbl);
             }
 
-            VsHooks.EnqueueMainThread(() =>
+            CoreThread.EnqueueMainThread(() =>
             {
                 var r = CatSpawner.SpawnRetiredCatOnMainThread(catId, tx, ty, faction, fx, fy);
                 DispatchHookPostfixFresh("combat.catSpawned", ctx =>
@@ -827,6 +885,99 @@ public static class LuaEngine
         combat["combatSpeed"] = (Func<double>)(() => ModSdkExtensions.GetCombatSpeed());
         combat["setCombatSpeed"] = (Func<double, bool>)(mult => ModSdkExtensions.SetCombatSpeed(mult));
 
+        // ── Extended Combat Inspection & Tactical Queries ───────────
+        combat["passives"] = (Func<string, Table>)((who) =>
+        {
+            var res = new Table(_lua);
+            nint ptr = CombatHooks.ResolveFighterPtr(who);
+            if (ptr == 0) return res;
+            var list = ModSdkExtensions.GetPassives(ptr);
+            for (int i = 0; i < list.Count; i++) res[i + 1] = BuildPassiveInfoTable(_lua, list[i]);
+            return res;
+        });
+
+        combat["auras"] = (Func<string, Table>)((who) =>
+        {
+            var res = new Table(_lua);
+            nint ptr = CombatHooks.ResolveFighterPtr(who);
+            if (ptr == 0) return res;
+            var list = ModSdkExtensions.GetAuras(ptr);
+            for (int i = 0; i < list.Count; i++) res[i + 1] = BuildPassiveInfoTable(_lua, list[i]);
+            return res;
+        });
+
+        combat["statuses"] = (Func<string, Table>)((who) =>
+        {
+            var res = new Table(_lua);
+            nint ptr = CombatHooks.ResolveFighterPtr(who);
+            if (ptr == 0) return res;
+            var list = ModSdkExtensions.GetStatuses(ptr);
+            for (int i = 0; i < list.Count; i++) res[i + 1] = BuildPassiveInfoTable(_lua, list[i]);
+            return res;
+        });
+
+        combat["round"] = (Func<int>)(() => ModSdkExtensions.GetCombatRound());
+        combat["isAmbush"] = (Func<bool>)(() => ModSdkExtensions.IsAmbush());
+
+        combat["spawnObject"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 3)
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (defName, tileX, tileY [, gonText])"));
+            string defName = args[0].CastToString() ?? "";
+            int x = (int)args[1].Number;
+            int y = (int)args[2].Number;
+            string? gonText = args.Count >= 4 && !args[3].IsNil() ? args[3].CastToString() : null;
+            bool ok = ModSdkExtensions.TrySpawnCombatObject(defName, x, y, gonText, out nint ptr, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(ok ? $"0x{ptr:X}" : err));
+        });
+
+        combat["destroyUnit"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (nameOrPtr)"));
+            nint ptr = CombatHooks.ResolveFighterPtr(args[0].CastToString() ?? "");
+            bool ok = ModSdkExtensions.TryDestroyUnit(ptr, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        combat["distance"] = (Func<int, int, int, int, int>)((x1, y1, x2, y2) =>
+            Math.Abs(x1 - x2) + Math.Abs(y1 - y2));
+
+        combat["unitsInLine"] = (Func<int, int, int, int, int, Table>)((x, y, dx, dy, maxRange) =>
+        {
+            var res = new Table(_lua);
+            var addrs = ModSdkExtensions.FindUnitsInLine(x, y, dx, dy, maxRange);
+            int idx = 1;
+            for (int i = 0; i < addrs.Count; i++)
+            {
+                var p = new CombatCharProxy(addrs[i]);
+                if (p.IsValid) res[idx++] = makeFighterTable(addrs[i], p);
+            }
+            return res;
+        });
+
+        combat["emptyTilesNear"] = (Func<int, int, int, Table>)((x, y, radius) =>
+        {
+            var res = new Table(_lua);
+            var tiles = ModSdkExtensions.FindEmptyTilesNear(x, y, radius);
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                var tile = new Table(_lua);
+                tile["x"] = tiles[i].x;
+                tile["y"] = tiles[i].y;
+                res[i + 1] = tile;
+            }
+            return res;
+        });
+
+        combat["setCritChance"] = (Func<string, int, bool>)((who, v) => ModSdkExtensions.SetCritChance(CombatHooks.ResolveFighterPtr(who), v));
+        combat["setInitiative"] = (Func<string, int, bool>)((who, v) => ModSdkExtensions.SetInitiative(CombatHooks.ResolveFighterPtr(who), v));
+        combat["setBaseMove"] = (Func<string, int, bool>)((who, v) => ModSdkExtensions.SetBaseMove(CombatHooks.ResolveFighterPtr(who), v));
+        combat["setManaRegen"] = (Func<string, int, bool>)((who, v) => ModSdkExtensions.SetManaRegen(CombatHooks.ResolveFighterPtr(who), v));
+        combat["setHpRegen"] = (Func<string, int, bool>)((who, v) => ModSdkExtensions.SetHpRegen(CombatHooks.ResolveFighterPtr(who), v));
+        combat["setElite"] = (Func<string, bool, bool>)((who, b) => ModSdkExtensions.SetElite(CombatHooks.ResolveFighterPtr(who), b));
+        combat["setChampion"] = (Func<string, bool, bool>)((who, b) => ModSdkExtensions.SetChampion(CombatHooks.ResolveFighterPtr(who), b));
+
         // ── World State API ──────────────────────────────────────────
         var world = new Table(_lua);
         mew["world"] = world;
@@ -873,6 +1024,21 @@ public static class LuaEngine
         world["isProductionSave"] = (Func<bool>)(() => ModSdkExtensions.IsProductionSave());
         world["elapsedMs"] = (Func<double>)(() => (double)ModSdkExtensions.ElapsedMs);
         world["frameCount"] = (Func<double>)(() => (double)ModSdkExtensions.FrameCount);
+        world["nextEventBonus"] = (Func<int>)(() => LiveGameState.GetNextEventBonus());
+        world["setNextEventBonus"] = (Func<int, bool>)(v => LiveGameState.SetNextEventBonus(v));
+        world["extraEvents"] = (Func<int>)(() => LiveGameState.GetExtraEvents());
+        world["setExtraEvents"] = (Func<int, bool>)(v => LiveGameState.SetExtraEvents(v));
+        world["absoluteDay"] = (Func<int>)(() => LiveGameState.GetAbsoluteDay());
+        world["partyCatIds"] = (Func<Table>)(() =>
+        {
+            var res = new Table(_lua);
+            var ids = LiveGameState.GetPartyCatIds();
+            for (int i = 0; i < ids.Count; i++)
+                res[i + 1] = (double)ids[i];
+            return res;
+        });
+        world["actDifficulty"] = (Func<int, int>)(act => LiveGameState.GetActDifficulty(act));
+        world["setActDifficulty"] = (Func<int, int, bool>)((act, diff) => LiveGameState.SetActDifficulty(act, diff));
 
         // ── House Economy, Cattery & Breeding API (mew.house) ────────
         var houseTbl = new Table(_lua);
@@ -924,6 +1090,8 @@ public static class LuaEngine
                 row["libido"] = extras.libido;
                 row["sexuality"] = extras.sexuality;
                 row["aggression"] = extras.aggression;
+                row["voice"] = c.Voice;
+                row["voicePitch"] = c.VoicePitch;
                 row["attack"] = c.Attack;
                 row["spell0"] = c.Spell0; row["spell1"] = c.Spell1;
                 row["spell2"] = c.Spell2; row["spell3"] = c.Spell3;
@@ -955,17 +1123,154 @@ public static class LuaEngine
         {
             var t = new Table(_lua);
             t["available"] = ModSdkExtensions.IsHouseInventoryAvailable;
-            t["scene"] = InGameMenu.ActiveScene;
+            t["scene"] = CoreThread.ActiveScene;
             t["day"] = (double)LiveGameState.CurrentDay;
             t["gold"] = ModSdkExtensions.GetHouseGold();
             t["food"] = ModSdkExtensions.GetHouseFood();
             t["blankCollars"] = ModSdkExtensions.GetBlankCollars();
             t["storageUpgrades"] = ModSdkExtensions.GetStorageUpgrades();
-            t["housePtr"] = $"0x{InGameMenu.CachedHousePtr:X}";
+            t["housePtr"] = $"0x{CoreThread.CachedHousePtr:X}";
             t["inventoryPtr"] = $"0x{ModSdkExtensions.CapturedHouseInventory:X}";
             t["furnitureGridPtr"] = $"0x{ModSdkExtensions.CapturedFurnitureGrid:X}";
             return t;
         });
+
+        // ── Live Adventure Inventory API (mew.inventory) ─────────────
+        var inventoryTbl = new Table(_lua);
+        mew["inventory"] = inventoryTbl;
+        inventoryTbl["isAvailable"] = (Func<bool>)(() => ModSdkExtensions.IsInventoryAvailable());
+        inventoryTbl["items"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            string? bucket = args.Count >= 1 && !args[0].IsNil() ? args[0].CastToString() : null;
+            var res = new Table(_lua);
+            var list = ModSdkExtensions.GetInventoryItems(bucket);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var row = new Table(_lua);
+                row["name"] = list[i].Name;
+                row["bucket"] = list[i].Bucket;
+                row["ptr"] = $"0x{list[i].NodePtr:X}";
+                res[i + 1] = row;
+            }
+            return DynValue.NewTable(res);
+        });
+        inventoryTbl["count"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            string? bucket = args.Count >= 1 && !args[0].IsNil() ? args[0].CastToString() : null;
+            return DynValue.NewNumber(ModSdkExtensions.GetInventoryCount(bucket));
+        });
+        inventoryTbl["has"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.NewBoolean(false);
+            string itemName = args[0].CastToString() ?? "";
+            string? bucket = args.Count >= 2 && !args[1].IsNil() ? args[1].CastToString() : null;
+            return DynValue.NewBoolean(ModSdkExtensions.HasInventoryItem(itemName, bucket));
+        });
+        inventoryTbl["adventureCoins"] = (Func<int>)(() => ModSdkExtensions.GetAdventureCoins());
+        inventoryTbl["setAdventureCoins"] = (Func<int, bool>)(v => ModSdkExtensions.SetAdventureCoins(v));
+        inventoryTbl["addAdventureCoins"] = (Func<int, int>)(delta => ModSdkExtensions.AddAdventureCoins(delta));
+        inventoryTbl["adventureFood"] = (Func<int>)(() => ModSdkExtensions.GetAdventureFood());
+        inventoryTbl["setAdventureFood"] = (Func<int, bool>)(v => ModSdkExtensions.SetAdventureFood(v));
+        inventoryTbl["addAdventureFood"] = (Func<int, int>)(delta => ModSdkExtensions.AddAdventureFood(delta));
+        inventoryTbl["adventureBoxes"] = (Func<int>)(() => ModSdkExtensions.GetAdventureBoxes());
+        inventoryTbl["setAdventureBoxes"] = (Func<int, bool>)(v => ModSdkExtensions.SetAdventureBoxes(v));
+        inventoryTbl["state"] = (Func<Table>)(() => BuildInventoryStateTable(_lua));
+
+        // ── Live Shop API (mew.shop) ─────────────────────────────────
+        var shopTbl = new Table(_lua);
+        mew["shop"] = shopTbl;
+        shopTbl["isOpen"] = (Func<bool>)(() => ModSdkExtensions.IsShopOpen());
+        shopTbl["state"] = (Func<Table>)(() =>
+        {
+            var s = ModSdkExtensions.GetShopState();
+            var t = new Table(_lua);
+            t["isOpen"] = s.IsOpen;
+            t["shopPtr"] = $"0x{s.ShopPtr:X}";
+            t["isHouseShop"] = s.IsHouseShop;
+            t["canSteal"] = s.CanSteal;
+            t["isTreasure"] = s.IsTreasure;
+            t["treasureComplete"] = s.TreasureComplete;
+            t["stealCount"] = s.StealCount;
+            t["advantage"] = s.Advantage;
+            t["pickCount"] = s.PickCount;
+            t["itemCount"] = s.ItemCount;
+            return t;
+        });
+        shopTbl["items"] = (Func<Table>)(() =>
+        {
+            var res = new Table(_lua);
+            var items = ModSdkExtensions.GetShopItems();
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i];
+                var row = new Table(_lua);
+                row["index"] = it.Index;
+                row["ptr"] = $"0x{it.Ptr:X}";
+                row["type"] = it.Type;
+                row["engineIndex"] = it.EngineIndex;
+                row["cost"] = it.Cost;
+                row["stock"] = it.Stock;
+                row["itemId"] = it.ItemId;
+                row["title"] = it.Title;
+                row["mandatory"] = it.Mandatory;
+                row["allowDupes"] = it.AllowDupes;
+                res[i + 1] = row;
+            }
+            return res;
+        });
+        shopTbl["setCost"] = (Func<int, int, bool>)((idx, gold) => ModSdkExtensions.SetShopItemCost(idx, gold));
+        shopTbl["setStock"] = (Func<int, int, bool>)((idx, stock) => ModSdkExtensions.SetShopItemStock(idx, stock));
+        shopTbl["setCanSteal"] = (Func<bool, bool>)(b => ModSdkExtensions.SetShopCanSteal(b));
+        shopTbl["setAdvantage"] = (Func<double, bool>)(v => ModSdkExtensions.SetShopAdvantage(v));
+        shopTbl["setPickCount"] = (Func<int, bool>)(n => ModSdkExtensions.SetShopPickCount(n));
+
+        // ── Live Level-Up Screen API (mew.levelup) ───────────────────
+        var levelupTbl = new Table(_lua);
+        mew["levelup"] = levelupTbl;
+        levelupTbl["isOpen"] = (Func<bool>)(() => ModSdkExtensions.IsLevelUpOpen());
+        levelupTbl["state"] = (Func<Table>)(() =>
+        {
+            var s = ModSdkExtensions.GetLevelUpState();
+            var t = new Table(_lua);
+            t["isOpen"] = s.IsOpen;
+            t["screenPtr"] = $"0x{s.ScreenPtr:X}";
+            t["catDataPtr"] = $"0x{s.CatDataPtr:X}";
+            t["catName"] = s.CatName;
+            t["isMulticlass"] = s.IsMulticlass;
+            t["rerolls"] = s.Rerolls;
+            t["maxRerolls"] = s.MaxRerolls;
+            t["chosen"] = s.Chosen;
+            t["statMultiplier"] = s.StatMultiplier;
+            t["optionCount"] = s.OptionCount;
+            return t;
+        });
+        levelupTbl["options"] = (Func<Table>)(() =>
+        {
+            var res = new Table(_lua);
+            var opts = ModSdkExtensions.GetLevelUpOptions();
+            for (int i = 0; i < opts.Count; i++)
+            {
+                var op = opts[i];
+                var row = new Table(_lua);
+                row["index"] = op.Index;
+                row["ptr"] = $"0x{op.Ptr:X}";
+                row["kind"] = op.Kind;
+                row["title"] = op.Title;
+                row["label"] = op.Label;
+                row["description"] = op.Description;
+                row["data"] = op.Data;
+                row["intData"] = op.IntData;
+                row["fullHeal"] = op.FullHeal;
+                res[i + 1] = row;
+            }
+            return res;
+        });
+        levelupTbl["rerolls"] = (Func<int>)(() => ModSdkExtensions.GetLevelUpRerolls());
+        levelupTbl["setRerolls"] = (Func<int, bool>)(n => ModSdkExtensions.SetLevelUpRerolls(n));
+        levelupTbl["maxRerolls"] = (Func<int>)(() => ModSdkExtensions.GetLevelUpMaxRerolls());
+        levelupTbl["setMaxRerolls"] = (Func<int, bool>)(n => ModSdkExtensions.SetLevelUpMaxRerolls(n));
+        levelupTbl["setStatMultiplier"] = (Func<int, bool>)(n => ModSdkExtensions.SetLevelUpStatMultiplier(n));
+        levelupTbl["setOptionFullHeal"] = (Func<int, bool, bool>)((idx, b) => ModSdkExtensions.SetLevelUpOptionFullHeal(idx, b));
 
         // ── Main-Thread Timers & Frame Clock API (mew.timers) ────────
         var timersTbl = new Table(_lua);
@@ -996,48 +1301,300 @@ public static class LuaEngine
         var liveCats = new Table(_lua);
         mew["liveCats"] = liveCats;
 
+        Func<LiveGameState.LiveCatInfo, Table> makeLiveCatTable = (LiveGameState.LiveCatInfo c) =>
+        {
+            var t = new Table(_lua);
+            t["catId"] = (double)c.CatId;
+            t["name"] = c.Name;
+            t["gender"] = c.Gender;
+            t["level"] = c.Level;
+            t["className"] = c.ClassName;
+            t["hp"] = c.Hp;
+            t["isDead"] = c.IsDead;
+            t["isRetired"] = c.IsRetired;
+            t["isDonated"] = c.IsDonated;
+            t["onAdventure"] = c.OnAdventure;
+            t["flags"] = (double)c.Flags;
+            t["noBreed"] = (c.Flags & LiveGameState.FLAG_NO_BREED) != 0;
+            t["voice"] = c.Voice;
+            t["voicePitch"] = c.VoicePitch;
+            t["attack"] = c.Attack;
+            t["spell0"] = c.Spell0; t["spell1"] = c.Spell1;
+            t["spell2"] = c.Spell2; t["spell3"] = c.Spell3;
+            t["passive0"] = c.Passive0; t["passive1"] = c.Passive1;
+            t["disorder0"] = c.Disorder0; t["disorder1"] = c.Disorder1;
+            t["state"] = LiveGameState.GetStateName(c.Flags);
+            t["lifestage"] = c.Lifestage;
+            t["birthDay"] = (double)c.BirthDay;
+            t["fertility"] = c.Fertility;
+            t["inbreeding"] = c.Inbreeding;
+            t["libido"] = c.Libido;
+            t["sexuality"] = c.Sexuality;
+            t["aggression"] = c.Aggression;
+            string[] statNames = { "str", "dex", "con", "int", "spd", "cha", "lck" };
+            for (int j = 0; j < 7; j++)
+            {
+                t[statNames[j]] = c.BaseStats[j];
+                t["bonus_" + statNames[j]] = c.BonusStats[j];
+                t["injury_" + statNames[j]] = c.InjuryStats[j];
+                t["total_" + statNames[j]] = c.BaseStats[j] + c.BonusStats[j] + c.InjuryStats[j];
+            }
+            t["ptr"] = $"0x{c.CharPtr:X}";
+            return t;
+        };
+
         // mew.liveCats.list() — all cats from live game memory
         liveCats["list"] = (Func<Table>)(() =>
         {
             var result = new Table(_lua);
             var cats2 = LiveGameState.ReadAllCatsLive();
             for (int i = 0; i < cats2.Count; i++)
-            {
-                var c = cats2[i];
-                var t = new Table(_lua);
-                t["catId"] = (double)c.CatId;
-                t["name"] = c.Name;
-                t["gender"] = c.Gender;
-                t["level"] = c.Level;
-                t["className"] = c.ClassName;
-                t["hp"] = c.Hp;
-                t["isDead"] = c.IsDead;
-                t["isRetired"] = c.IsRetired;
-                t["isDonated"] = c.IsDonated;
-                t["onAdventure"] = c.OnAdventure;
-                t["attack"] = c.Attack;
-                t["spell0"] = c.Spell0; t["spell1"] = c.Spell1;
-                t["spell2"] = c.Spell2; t["spell3"] = c.Spell3;
-                t["passive0"] = c.Passive0; t["passive1"] = c.Passive1;
-                t["disorder0"] = c.Disorder0; t["disorder1"] = c.Disorder1;
-                t["state"] = LiveGameState.GetStateName(c.Flags);
-                t["lifestage"] = c.Lifestage;
-                t["birthDay"] = (double)c.BirthDay;
-                t["fertility"] = c.Fertility;
-                t["inbreeding"] = c.Inbreeding;
-                // Stats
-                string[] statNames = {"str","dex","con","int","spd","cha","lck"};
-                for (int j = 0; j < 7; j++)
-                {
-                    t[statNames[j]] = c.BaseStats[j];
-                    t["bonus_" + statNames[j]] = c.BonusStats[j];
-                    t["injury_" + statNames[j]] = c.InjuryStats[j];
-                    t["total_" + statNames[j]] = c.BaseStats[j] + c.BonusStats[j] + c.InjuryStats[j];
-                }
-                t["ptr"] = $"0x{c.CharPtr:X}";
-                result[i + 1] = t;
-            }
+                result[i + 1] = makeLiveCatTable(cats2[i]);
             return result;
+        });
+
+        // mew.liveCats.count() — total live cats in CatDB
+        liveCats["count"] = (Func<int>)(() => LiveGameState.ReadAllCatsLive().Count);
+
+        // mew.liveCats.get(catId) — single live cat by CatData save ID
+        liveCats["get"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.Nil;
+            long catId = (long)ParseLuaU64(args[0], 0);
+            var c = LiveGameState.FindCatById(catId);
+            return c != null ? DynValue.NewTable(makeLiveCatTable(c)) : DynValue.Nil;
+        });
+
+        // mew.liveCats.byName(name) — find live cat by display name (case-insensitive)
+        liveCats["byName"] = (Func<string, Table?>)(name =>
+        {
+            var c = LiveGameState.FindCatByName(name);
+            return c != null ? makeLiveCatTable(c) : null;
+        });
+
+        // mew.liveCats.retired() — living, retired, non-donated, non-trashed live cats
+        liveCats["retired"] = (Func<Table>)(() =>
+        {
+            var res = new Table(_lua);
+            var all = LiveGameState.ReadAllCatsLive();
+            int idx = 1;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var c = all[i];
+                if (c.IsRetired && !c.IsDead && !c.IsDonated && (c.Flags & CatDatabase.FLAG_TRASHED) == 0)
+                    res[idx++] = makeLiveCatTable(c);
+            }
+            return res;
+        });
+
+        // mew.liveCats.party() — active adventure party cats
+        liveCats["party"] = (Func<Table>)(() =>
+        {
+            var res = new Table(_lua);
+            var all = LiveGameState.ReadAllCatsLive();
+            var byId = new Dictionary<long, LiveGameState.LiveCatInfo>(all.Count);
+            for (int i = 0; i < all.Count; i++) byId[all[i].CatId] = all[i];
+            var partyIds = LiveGameState.GetPartyCatIds();
+            int idx = 1;
+            if (partyIds.Count > 0)
+            {
+                for (int i = 0; i < partyIds.Count; i++)
+                    if (byId.TryGetValue(partyIds[i], out var cat))
+                        res[idx++] = makeLiveCatTable(cat);
+            }
+            else
+            {
+                for (int i = 0; i < all.Count; i++)
+                    if (all[i].OnAdventure && !all[i].IsDead)
+                        res[idx++] = makeLiveCatTable(all[i]);
+            }
+            return res;
+        });
+
+        // mew.liveCats.getVoice(catId) -> { catId, name, voice, pitch } or nil, err
+        liveCats["getVoice"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.Nil, DynValue.NewString("Expected (catId)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            if (!LiveGameState.TryGetCatVoice(catId, out string name, out string voice, out double pitch, out string err))
+                return DynValue.NewTuple(DynValue.Nil, DynValue.NewString(err));
+            var t = new Table(_lua);
+            t["catId"] = (double)catId;
+            t["name"] = name;
+            t["voice"] = voice;
+            t["pitch"] = pitch;
+            return DynValue.NewTable(t);
+        });
+
+        // mew.liveCats.setVoice(catId, voice [, pitch]) -> ok, err
+        liveCats["setVoice"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, voice [, pitch])"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            string voice = args[1].IsNil() ? "" : (args[1].CastToString() ?? "");
+            double? pitch = args.Count >= 3 && args[2].Type == DataType.Number ? args[2].Number : null;
+            bool ok = LiveGameState.TrySetCatVoice(catId, voice, pitch, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setBaseStat(catId, stat, val) -> ok, err
+        liveCats["setBaseStat"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 3 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, stat, val)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            string stat = args[1].Type == DataType.Number ? ((int)args[1].Number).ToString() : (args[1].CastToString() ?? "");
+            int val = (int)args[2].Number;
+            bool ok = LiveGameState.TrySetCatBaseStat(catId, stat, val, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setBonusStat(catId, stat, val) -> ok, err
+        liveCats["setBonusStat"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 3 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, stat, val)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            string stat = args[1].Type == DataType.Number ? ((int)args[1].Number).ToString() : (args[1].CastToString() ?? "");
+            int val = (int)args[2].Number;
+            bool ok = LiveGameState.TrySetCatBonusStat(catId, stat, val, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setLevel(catId, level) -> ok, err
+        liveCats["setLevel"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, level)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            int level = (int)args[1].Number;
+            bool ok = LiveGameState.TrySetCatLevel(catId, level, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setClass(catId, className) -> ok, err
+        liveCats["setClass"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, className)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            string className = args[1].CastToString() ?? "";
+            bool ok = LiveGameState.TrySetCatClass(catId, className, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setName(catId, name) -> ok, err
+        liveCats["setName"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, name)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            string newName = args[1].CastToString() ?? "";
+            bool ok = LiveGameState.TrySetCatName(catId, newName, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setLifestage(catId, stage) -> ok, err
+        liveCats["setLifestage"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, stage)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            int stage;
+            if (args[1].Type == DataType.Number)
+            {
+                stage = (int)args[1].Number;
+            }
+            else
+            {
+                stage = (args[1].CastToString() ?? "").Trim().ToLowerInvariant() switch
+                {
+                    "young" or "kitten" => 0,
+                    "midage" or "adult" => 1,
+                    "old" or "elder" => 2,
+                    _ => -1,
+                };
+            }
+            bool ok = LiveGameState.TrySetCatLifestage(catId, stage, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setFlags(catId, opts) -> ok, err
+        liveCats["setFlags"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil() || args[1].Type != DataType.Table)
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, optsTable)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            Table opts = args[1].Table;
+            static bool? OptBool(Table tbl, string key)
+            {
+                DynValue v = tbl.Get(key);
+                if (v.IsNil()) return null;
+                return v.Type == DataType.Boolean ? v.Boolean : v.CastToBool();
+            }
+            bool ok = LiveGameState.TrySetCatFlags(
+                catId,
+                OptBool(opts, "retired"),
+                OptBool(opts, "noBreed"),
+                OptBool(opts, "starving"),
+                out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setBreeding(catId, opts) -> ok, err
+        liveCats["setBreeding"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil() || args[1].Type != DataType.Table)
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, optsTable)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            Table opts = args[1].Table;
+            static double? OptNum(Table tbl, string key)
+            {
+                DynValue v = tbl.Get(key);
+                return v.Type == DataType.Number ? v.Number : null;
+            }
+            static bool? OptBool(Table tbl, string key)
+            {
+                DynValue v = tbl.Get(key);
+                if (v.IsNil()) return null;
+                return v.Type == DataType.Boolean ? v.Boolean : v.CastToBool();
+            }
+            bool ok = LiveGameState.TrySetCatBreeding(
+                catId,
+                OptNum(opts, "fertility"),
+                OptNum(opts, "libido"),
+                OptNum(opts, "sexuality"),
+                OptNum(opts, "aggression"),
+                OptNum(opts, "inbreeding"),
+                OptBool(opts, "noBreed"),
+                out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setSpell(catId, slot, ability) -> ok, err
+        liveCats["setSpell"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 3 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, slot0to3, abilityName)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            int slot = (int)args[1].Number;
+            string ability = args[2].IsNil() ? "" : (args[2].CastToString() ?? "");
+            bool ok = LiveGameState.TrySetCatSpell(catId, slot, ability, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
+        });
+
+        // mew.liveCats.setPassive(catId, slot, passive) -> ok, err
+        liveCats["setPassive"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 3 || args[0].IsNil())
+                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Expected (catId, slot0to1, passiveName)"));
+            long catId = (long)ParseLuaU64(args[0], 0);
+            int slot = (int)args[1].Number;
+            string passive = args[2].IsNil() ? "" : (args[2].CastToString() ?? "");
+            bool ok = LiveGameState.TrySetCatPassive(catId, slot, passive, out string err);
+            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(err));
         });
 
         // mew.liveCats.applyPrestigeBoost(catId, statNameOrIdx [, delta]) -> ok, detail, backupPath
@@ -1243,201 +1800,29 @@ public static class LuaEngine
             return entry;
         });
 
-        // ── VS Arena, Human P2 & Diagnostics API (mew.vs) ────────────
-        var vs = new Table(_lua);
-        mew["vs"] = vs;
-        vs["activeTurnTaker"] = (Func<string>)(() => VsHooks.ActiveTurnTaker);
-        vs["activeIsPlayer"] = (Func<bool>)(() => VsHooks.ActiveIsPlayer);
-        vs["counts"] = (Func<Table>)(() =>
+        // mew.resolver.isV12() — true when running on Mewgenics v1.2+ (detected via RTTI Component TypeIDs)
+        resolver["isV12"] = (Func<bool>)(() => GameResolver.IsV12OrNewer);
+
+        // mew.resolver.typeId(name) — resolve runtime Component TypeID by short name ("House", "PlayerBrain", ...) or full MSVC RTTI string (".?AVHouse@glaiel@@")
+        resolver["typeId"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            var c = VsHooks.GetCounts();
+            if (args.Count < 1 || args[0].IsNil())
+                return DynValue.Nil;
+            string name = args[0].CastToString() ?? "";
+            return GameResolver.TryGetComponentTypeId(name, out int tid, out string _rtti)
+                ? DynValue.NewNumber(tid)
+                : DynValue.Nil;
+        });
+
+        // mew.resolver.typeIds() — cached Component TypeIDs plus v1.2 ABI capability flags
+        resolver["typeIds"] = (Func<Table>)(() =>
+        {
             var t = new Table(_lua);
-            t["beginTurn"] = c.begin;
-            t["endTurn"] = c.end;
-            t["ability"] = c.ability;
-            t["enqueueAction"] = c.enqueue;
-            t["canceled"] = c.canceled;
+            foreach (var kv in GameResolver.GetCachedTypeIdsSnapshot())
+                t[kv.Key] = kv.Value;
+            t["isV12OrNewer"] = GameResolver.IsV12OrNewer;
+            t["sceneCreateMainMenuTakesEntity"] = GameResolver.SceneCreateMainMenuTakesEntity;
             return t;
-        });
-
-        vs["clearArena"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            bool preserve = args.Count >= 1 && args[0].Type == DataType.Boolean && args[0].Boolean;
-            int removed = VsArena.ClearArena(preserve);
-            return DynValue.NewNumber(removed);
-        });
-        vs["clear"] = vs["clearArena"];
-        vs["isFrozen"] = (Func<bool>)(() => VsArena.IsMatchFrozen);
-        vs["isClearedIdle"] = (Func<bool>)(() => VsArena.IsArenaClearedIdle);
-
-        // Supports both mew.vs.startMatch(p1Ids, p2Ids [, mode [, arenaName]]) and mew.vs.startMatch(matchConfigTable [, arenaNameOrOpts])
-        vs["startMatch"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            ulong[] p1;
-            ulong[] p2;
-            string mode = "hotseat";
-            string? arenaName = null;
-
-            if (args.Count >= 1 && args[0].Type == DataType.Table &&
-                (!args[0].Table.Get("p1Ids").IsNil() || !args[0].Table.Get("p1Team").IsNil() ||
-                 !args[0].Table.Get("p2Ids").IsNil() || !args[0].Table.Get("p2Team").IsNil()))
-            {
-                Table cfg = args[0].Table;
-                DynValue p1Src = !cfg.Get("p1Ids").IsNil() ? cfg.Get("p1Ids") : cfg.Get("p1Team");
-                DynValue p2Src = !cfg.Get("p2Ids").IsNil() ? cfg.Get("p2Ids") : cfg.Get("p2Team");
-                p1 = ParseLuaSaveIdList(p1Src);
-                p2 = ParseLuaSaveIdList(p2Src);
-                if (cfg.Get("mode").Type == DataType.String)
-                    mode = cfg.Get("mode").String;
-                if (cfg.Get("arena").Type == DataType.String)
-                    arenaName = cfg.Get("arena").String;
-                else if (cfg.Get("arenaPreset").Type == DataType.String)
-                    arenaName = cfg.Get("arenaPreset").String;
-
-                if (args.Count >= 2)
-                {
-                    if (args[1].Type == DataType.String)
-                        arenaName = args[1].String;
-                    else if (args[1].Type == DataType.Table && args[1].Table.Get("arena").Type == DataType.String)
-                        arenaName = args[1].Table.Get("arena").String;
-                }
-            }
-            else
-            {
-                p1 = args.Count >= 1 ? ParseLuaSaveIdList(args[0]) : Array.Empty<ulong>();
-                p2 = args.Count >= 2 ? ParseLuaSaveIdList(args[1]) : Array.Empty<ulong>();
-                if (args.Count >= 3 && args[2].Type == DataType.String)
-                    mode = args[2].String;
-                if (args.Count >= 4 && args[3].Type == DataType.String)
-                    arenaName = args[3].String;
-            }
-
-            bool ok = VsArena.StartMatch(p1, p2, mode, arenaPreset: arenaName);
-            var st = VsArena.CurrentMatch;
-            int spawnedTotal = st.P1Chars.Count + st.P2Chars.Count;
-            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewNumber(spawnedTotal));
-        });
-
-        vs["listArenas"] = (Func<Table>)(() =>
-        {
-            var result = new Table(_lua);
-            var ids = ArenaMapLoader.ListPresets();
-            for (int i = 0; i < ids.Count; i++)
-                result[i + 1] = ids[i];
-            return result;
-        });
-        vs["setArena"] = (Func<string, bool>)(name => ArenaMapLoader.SetActivePreset(name));
-        vs["getArena"] = (Func<string>)(() => ArenaMapLoader.ActivePresetName);
-        vs["reloadArenas"] = (Func<int>)(() => ArenaMapLoader.ReloadArenas());
-        vs["applyArena"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string? name = args.Count >= 1 && args[0].Type == DataType.String ? args[0].String : ArenaMapLoader.ActivePresetName;
-            ArenaMapLoader.TryFindActiveBoard(out nint boardPtr);
-            var res = ArenaMapLoader.ApplyArenaLayout(boardPtr, name);
-            var t = new Table(_lua);
-            t["ok"] = res.Ok;
-            t["preset"] = res.PresetId;
-            t["arena"] = res.PresetId;
-            t["boardWidth"] = res.BoardWidth;
-            t["boardHeight"] = res.BoardHeight;
-            t["propsCleared"] = res.PropsCleared;
-            t["coverSpawned"] = res.CoverSpawned;
-            t["summary"] = res.Summary;
-            return DynValue.NewTable(t);
-        });
-
-        vs["rematch"] = (Func<bool>)(() => VsArena.Rematch());
-        vs["reset"] = (Action)(() => VsArena.Reset());
-        vs["state"] = (Func<Table>)(() =>
-        {
-            var st = VsArena.CurrentMatch;
-            var t = new Table(_lua);
-            t["active"] = st.Active;
-            t["matchOver"] = st.MatchOver;
-            t["isFrozen"] = VsArena.IsMatchFrozen;
-            t["isClearedIdle"] = VsArena.IsArenaClearedIdle;
-            t["shouldHaltTurns"] = VsArena.ShouldHaltTurns;
-            t["mode"] = st.Mode;
-            t["arenaPreset"] = st.ArenaPreset;
-            t["arena"] = st.ArenaPreset;
-            t["p1Count"] = st.P1Chars.Count;
-            t["p2Count"] = st.P2Chars.Count;
-            t["p1Alive"] = st.P1Alive;
-            t["p2Alive"] = st.P2Alive;
-            t["winnerTeam"] = st.WinnerTeam;
-            t["roundCount"] = st.RoundCount;
-            t["humanP2"] = VsArena.HumanP2Enabled;
-            t["tournamentAi"] = VsArena.TournamentAiMode;
-            t["autoEnd"] = VsArena.AutoEndBattleOnWin;
-            t["localFaction"] = VsArena.LocalOwnedFaction;
-            t["summary"] = VsArena.GetStateSummary();
-            return t;
-        });
-        vs["setHumanP2"] = (Action<bool>)(enabled => VsArena.HumanP2Enabled = enabled);
-        vs["setTournamentAi"] = (Action<bool>)(enabled => VsArena.TournamentAiMode = enabled);
-        vs["setAutoEnd"] = (Action<bool>)(enabled => VsArena.AutoEndBattleOnWin = enabled);
-        vs["triggerWin"] = (Func<bool>)(() => VsArena.TriggerCleanWin());
-        vs["setPreventLoss"] = (Func<bool, bool>)(enabled => VsArena.SetPermanentPreventLoss(enabled));
-        vs["refreshAbilityUi"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1) return DynValue.NewBoolean(false);
-            nint ptr = CombatHooks.ResolveFighterPtr(args[0].CastToString());
-            bool keep = args.Count >= 2 && args[1].Type == DataType.Boolean && args[1].Boolean;
-            return DynValue.NewBoolean(ptr != 0 && CatSpawner.RefreshAbilityUi(ptr, keep));
-        });
-        vs["findAbility"] = (Func<string, string, DynValue>)((charOrHex, gonName) =>
-        {
-            nint charPtr = CombatHooks.ResolveFighterPtr(charOrHex);
-            if (charPtr == 0) return DynValue.Nil;
-            nint abilPtr = CatSpawner.FindAbilityByName(charPtr, gonName);
-            return abilPtr != 0 ? DynValue.NewString($"0x{abilPtr:X}") : DynValue.Nil;
-        });
-        vs["spawnFromBlob"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            var outTbl = new Table(_lua);
-            if (args.Count < 4)
-            {
-                outTbl["ok"] = false;
-                outTbl["error"] = "spawnFromBlob requires (blobHex, name, tileX, tileY [, faction, faceX, faceY])";
-                return DynValue.NewTable(outTbl);
-            }
-
-            string hex = (args[0].CastToString() ?? "").Trim();
-            if (hex.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) hex = hex.Substring(2);
-            string catName = args[1].CastToString() ?? "RemoteCat";
-            int tx = (int)args[2].Number;
-            int ty = (int)args[3].Number;
-            int faction = args.Count >= 5 && args[4].Type == DataType.Number ? (int)args[4].Number : 1;
-            int fx = args.Count >= 6 && args[5].Type == DataType.Number ? (int)args[5].Number : (faction == 2 ? -1 : 1);
-            int fy = args.Count >= 7 && args[6].Type == DataType.Number ? (int)args[6].Number : 0;
-
-            byte[] rawBytes;
-            try { rawBytes = Convert.FromHexString(hex); }
-            catch (Exception ex)
-            {
-                outTbl["ok"] = false;
-                outTbl["error"] = $"Invalid hex blob: {ex.Message}";
-                return DynValue.NewTable(outTbl);
-            }
-
-            // Unwrap MTMC envelope automatically if caller passed a full VsTransport CatBlob frame
-            int logId = 0;
-            if (VsTransport.TryParseCatBlob(rawBytes, out ulong parsedSaveId, out string parsedName, out byte[] innerBlob))
-            {
-                rawBytes = innerBlob;
-                logId = (int)parsedSaveId;
-                if (!string.IsNullOrEmpty(parsedName)) catName = parsedName;
-            }
-
-            var sr = CatSpawner.SpawnCatFromRawBlobOnMainThread(rawBytes, catName, logId, tx, ty, faction, fx, fy);
-            outTbl["ok"] = sr.Ok;
-            outTbl["ptr"] = $"0x{sr.CharPtr:X}";
-            outTbl["name"] = sr.Name;
-            outTbl["tileX"] = sr.TileX;
-            outTbl["tileY"] = sr.TileY;
-            outTbl["faction"] = sr.Faction;
-            outTbl["error"] = sr.Error;
-            return DynValue.NewTable(outTbl);
         });
 
         // ── Hook Bus API (mew.hooks) ───────────────
@@ -1595,574 +1980,8 @@ public static class LuaEngine
             return result;
         });
 
-        // ── Determinism & TLS+0x178 RNG API (mew.rng) ────────────────
-        var rng = new Table(_lua);
-        mew["rng"] = rng;
-        rng["get"] = (Func<Table?>)(() =>
-        {
-            if (!SyncEngine.TryReadRng(out ulong s0, out ulong s1, out ulong s2, out ulong s3)) return null;
-            var t = new Table(_lua);
-            t[1] = $"{s0:X16}"; t[2] = $"{s1:X16}"; t[3] = $"{s2:X16}"; t[4] = $"{s3:X16}";
-            return t;
-        });
-        rng["set"] = (Func<string, string, string, string, bool>)((h0, h1, h2, h3) =>
-        {
-            if (!ulong.TryParse(h0, System.Globalization.NumberStyles.HexNumber, null, out ulong s0)) return false;
-            if (!ulong.TryParse(h1, System.Globalization.NumberStyles.HexNumber, null, out ulong s1)) return false;
-            if (!ulong.TryParse(h2, System.Globalization.NumberStyles.HexNumber, null, out ulong s2)) return false;
-            if (!ulong.TryParse(h3, System.Globalization.NumberStyles.HexNumber, null, out ulong s3)) return false;
-            return SyncEngine.TryWriteRng(s0, s1, s2, s3);
-        });
-        rng["hash"] = (Func<string>)(() => SyncEngine.ComputeRngHashHex());
-        rng["setIsolation"] = (Action<bool>)(enabled => SyncEngine.RngIsolationEnabled = enabled);
-        rng["getIsolation"] = (Func<bool>)(() => SyncEngine.RngIsolationEnabled);
-        rng["restoredCount"] = (Func<int>)(() => SyncEngine.RngRestoredCount);
-
-        // ── Combat Sync & Turn Control API (mew.sync) ────────────────
-        var sync = new Table(_lua);
-        mew["sync"] = sync;
-        sync["boardHash"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments _) =>
-        {
-            ulong h = SyncEngine.ComputeBoardHash(out int count);
-            return DynValue.NewTuple(DynValue.NewString($"{h:X16}"), DynValue.NewNumber(count));
-        });
-        sync["setAimIsolation"] = (Action<bool>)(enabled => SyncEngine.AimIsolationEnabled = enabled);
-        sync["getAimIsolation"] = (Func<bool>)(() => SyncEngine.AimIsolationEnabled);
-        sync["aimRestoredCount"] = (Func<int>)(() => SyncEngine.AimRestoredCount);
-        sync["setControlLock"] = (Action<string, bool>)((nameOrPtr, locked) =>
-        {
-            if (nameOrPtr.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-                long.TryParse(nameOrPtr.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out long p))
-                SyncEngine.SetControlLockPtr((nint)p, locked);
-            else
-                SyncEngine.SetControlLock(nameOrPtr, locked);
-        });
-        sync["isControlLocked"] = (Func<string, bool>)(nameOrPtr =>
-        {
-            nint p = CombatHooks.ResolveFighterPtr(nameOrPtr);
-            return SyncEngine.IsControlLocked(p, nameOrPtr);
-        });
-        sync["resetLocks"] = (Action)(() => SyncEngine.ResetCombatLocks());
-        sync["injectAction"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string target = args[0].CastToString();
-            nint targetCharPtr = CombatHooks.ResolveFighterPtr(target);
-            var act = new SyncEngine.InjectedAction
-            {
-                Kind = (int)args[1].Number,
-                TileX = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : 0,
-                TileY = args.Count >= 4 && args[3].Type == DataType.Number ? (int)args[3].Number : 0,
-                OrientX = args.Count >= 5 && args[4].Type == DataType.Number ? (int)args[4].Number : 0,
-                OrientY = args.Count >= 6 && args[5].Type == DataType.Number ? (int)args[5].Number : 0,
-                NoCost = args.Count >= 8 && args[7].Type == DataType.Boolean && args[7].Boolean,
-            };
-            if (args.Count >= 7 && args[6].Type == DataType.String)
-            {
-                string ap = args[6].String;
-                if (ap.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-                    long.TryParse(ap.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out long ptr))
-                {
-                    act.AbilityPtr = (nint)ptr;
-                }
-                else if (!string.IsNullOrWhiteSpace(ap) && ap != "0" && targetCharPtr != 0)
-                {
-                    var probe = new PortableTurnAction { ActionKind = act.Kind, SlotKind = ActionCodec.SLOT_NONE, AbilityGonName = ap };
-                    if (ActionCodec.TryResolveLiveAbility(targetCharPtr, probe, out nint resolvedAbil))
-                        act.AbilityPtr = resolvedAbil;
-                }
-            }
-            if (target.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-                long.TryParse(target.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out long cp))
-                SyncEngine.QueueInjectedActionPtr((nint)cp, act);
-            else
-                SyncEngine.QueueInjectedAction(target, act);
-            return DynValue.NewBoolean(true);
-        });
-
-        // mew.sync.encodeAction(actionTable) -> uppercase hex MTMA v1 packet
-        sync["encodeAction"] = (Func<Table, string>)(tbl =>
-        {
-            var pta = LuaTableToPortableAction(tbl);
-            return ActionCodec.EncodeHex(pta);
-        });
-
-        // mew.sync.decodeAction(hexPacket) -> PortableTurnAction table or nil
-        sync["decodeAction"] = (Func<string, Table?>)(hex =>
-        {
-            if (!ActionCodec.TryDecodeHex(hex, out var pta) || pta == null)
-                return null;
-            return PortableActionToLuaTable(_lua, pta);
-        });
-
-        // mew.sync.setTurnLock(bool) / getTurnLock() — global PlayerBrain input lock for remote Co-op/VS turns
-        sync["setTurnLock"] = (Func<bool, bool>)(locked =>
-        {
-            SyncEngine.LocalTurnLocked = locked;
-            return SyncEngine.LocalTurnLocked;
-        });
-        sync["getTurnLock"] = (Func<bool>)(() => SyncEngine.LocalTurnLocked);
-
-        // mew.sync.injectPortableAction(hexOrTable [, actorNameOrHex]) -> ok, detail
-        sync["injectPortableAction"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1 || args[0].IsNil())
-                return DynValue.NewTuple(DynValue.NewBoolean(false), DynValue.NewString("Missing MTMA hex or action table"));
-
-            nint actorPtr = 0;
-            if (args.Count >= 2 && !args[1].IsNil())
-            {
-                string actorSpec = args[1].CastToString() ?? "";
-                if (!string.IsNullOrWhiteSpace(actorSpec))
-                    actorPtr = CombatHooks.ResolveFighterPtr(actorSpec);
-            }
-
-            bool ok;
-            string detail;
-            if (args[0].Type == DataType.Table)
-            {
-                var pta = LuaTableToPortableAction(args[0].Table);
-                ok = SyncEngine.InjectPortableAction(pta, actorPtr, out detail);
-            }
-            else
-            {
-                string hex = args[0].CastToString() ?? "";
-                ok = SyncEngine.InjectPortableActionHex(hex, actorPtr, out detail);
-            }
-
-            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(detail));
-        });
-
-        // mew.sync.captureSnapshot([turn]) -> BoardSnapshot table
-        sync["captureSnapshot"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            int turn = args.Count >= 1 && args[0].Type == DataType.Number ? (int)args[0].Number : 0;
-            var snap = BoardSync.CaptureSnapshot(turn);
-            return DynValue.NewTable(BoardSnapshotToLuaTable(_lua, snap));
-        });
-
-        // mew.sync.encodeSnapshot([turnOrSnapshotTable]) -> uppercase MTMB v1 hex packet
-        sync["encodeSnapshot"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count >= 1 && args[0].Type == DataType.Table)
-            {
-                Table tbl = args[0].Table;
-                if (tbl.Get("hex").Type == DataType.String &&
-                    BoardSync.TryDecodeSnapshotHex(tbl.Get("hex").String, out BoardSnapshot? _))
-                {
-                    return DynValue.NewString(tbl.Get("hex").String);
-                }
-                var fromTbl = LuaTableToBoardSnapshot(tbl);
-                return DynValue.NewString(BoardSync.EncodeSnapshotHex(fromTbl));
-            }
-
-            int turn = args.Count >= 1 && args[0].Type == DataType.Number ? (int)args[0].Number : 0;
-            var snap = BoardSync.CaptureSnapshot(turn);
-            return DynValue.NewString(BoardSync.EncodeSnapshotHex(snap));
-        });
-
-        // mew.sync.decodeSnapshot(hex) -> BoardSnapshot table or nil
-        sync["decodeSnapshot"] = (Func<string, Table?>)(hex =>
-        {
-            if (!BoardSync.TryDecodeSnapshotHex(hex, out var snap, out _) || snap == null)
-                return null;
-            return BoardSnapshotToLuaTable(_lua, snap);
-        });
-
-        // mew.sync.diffSnapshot(hostHex) -> BoardDiff table
-        sync["diffSnapshot"] = (Func<string, Table>)(hostHex =>
-        {
-            var t = new Table(_lua);
-            if (!BoardSync.TryDiffSnapshotHex(hostHex, out var diff, out string err) || diff == null)
-            {
-                t["inSync"] = false;
-                t["error"] = err;
-                var errs = new Table(_lua);
-                errs[1] = err;
-                t["diffs"] = errs;
-                t["summary"] = err;
-                return t;
-            }
-
-            t["inSync"] = diff.InSync;
-            t["rngMismatch"] = diff.RngMismatch;
-            t["boardHashMismatch"] = diff.BoardHashMismatch;
-            t["unitCountMismatch"] = diff.UnitCountMismatch;
-            t["driftedUnitCount"] = diff.DriftedUnitCount;
-            t["summary"] = diff.Summary;
-            var diffsTbl = new Table(_lua);
-            for (int i = 0; i < diff.Diffs.Count; i++)
-                diffsTbl[i + 1] = diff.Diffs[i];
-            t["diffs"] = diffsTbl;
-            return t;
-        });
-
-        // mew.sync.applyHostSnapshot(hostHex) -> CorrectionResult table (or nil, error on bad hex)
-        sync["applyHostSnapshot"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string hostHex = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            if (!BoardSync.TryApplyHostSnapshotHex(hostHex, out var res, out string err))
-                return DynValue.NewTuple(DynValue.Nil, DynValue.NewString(err));
-
-            var t = new Table(_lua);
-            t["applied"] = res.Applied;
-            t["converged"] = res.Converged;
-            t["boardConverged"] = res.BoardConverged;
-            t["rngConverged"] = res.RngConverged;
-            t["unitsCorrected"] = res.UnitsCorrected;
-            t["rngRestored"] = res.RngRestored;
-            t["hashBefore"] = $"0x{res.HashBefore:X16}";
-            t["hashAfter"] = $"0x{res.HashAfter:X16}";
-            t["targetHash"] = $"0x{res.TargetHash:X16}";
-            t["rngHashBefore"] = $"0x{res.RngHashBefore:X16}";
-            t["rngHashAfter"] = $"0x{res.RngHashAfter:X16}";
-            t["targetRngHash"] = $"0x{res.TargetRngHash:X16}";
-            t["summary"] = res.Summary;
-            return DynValue.NewTable(t);
-        });
-
-        // mew.sync.testInjectDrift(actorNameOrHex, hpDelta, tileDx, perturbRng) -> bool
-        sync["testInjectDrift"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string actorSpec = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            int hpDelta = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : -5;
-            int tileDx = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : 1;
-            bool perturbRng = args.Count < 4 || (args[3].Type == DataType.Boolean && args[3].Boolean);
-            return DynValue.NewBoolean(BoardSync.TestInjectLocalDrift(actorSpec, hpDelta, tileDx, perturbRng));
-        });
-
-        // mew.sync.applyTestDamage(attackerNameOrHex, targetNameOrHex, damage) -> bool
-        sync["applyTestDamage"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 3)
-                return DynValue.NewBoolean(false);
-            string attackerSpec = !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            string targetSpec = !args[1].IsNil() ? (args[1].CastToString() ?? "") : "";
-            int dmg = args[2].Type == DataType.Number ? (int)args[2].Number : 0;
-            return DynValue.NewBoolean(SyncEngine.ApplyDeterministicTestDamage(attackerSpec, targetSpec, dmg));
-        });
-
-        // ── TCP VS Transport API (mew.net) ───────────────────────────
-        var net = new Table(_lua);
-        mew["net"] = net;
-        net["host"] = (Func<int, bool>)(port => VsTransport.Host(port));
-        net["connect"] = (Func<string, int, bool>)((host, port) => VsTransport.Connect(host, port));
-        net["send"] = (Func<string, string, bool>)((msgType, payload) => VsTransport.Send(msgType, payload));
-        net["sendTyped"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 2) return DynValue.NewBoolean(false);
-            string msgType = args[0].CastToString();
-            string payloadStr = args[1].CastToString() ?? "";
-            bool isHex = args.Count < 3 || (args[2].Type == DataType.Boolean && args[2].Boolean);
-            byte[] bytes;
-            if (isHex)
-            {
-                string trimmed = payloadStr.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-                    ? payloadStr.Substring(2) : payloadStr;
-                try { bytes = trimmed.Length == 0 ? Array.Empty<byte>() : Convert.FromHexString(trimmed); }
-                catch { return DynValue.NewBoolean(false); }
-            }
-            else
-            {
-                bytes = System.Text.Encoding.UTF8.GetBytes(payloadStr);
-            }
-            return DynValue.NewBoolean(VsTransport.SendTyped(msgType, bytes));
-        });
-        net["sendCatBlob"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1) return DynValue.NewBoolean(false);
-            // Overload 1: sendCatBlob(catId) — reads local SQLite save cat blob automatically
-            if (args.Count == 1 && args[0].Type == DataType.Number)
-            {
-                int catId = (int)args[0].Number;
-                byte[]? blob = CatDatabase.ReadCatRawBlob(catId, out string catName);
-                if (blob == null || blob.Length == 0) return DynValue.NewBoolean(false);
-                return DynValue.NewBoolean(VsTransport.SendCatBlob((ulong)(uint)catId, catName, blob));
-            }
-            // Overload 2: sendCatBlob(saveId, catName, blobHex)
-            if (args.Count >= 3)
-            {
-                ulong saveId = ParseLuaU64(args[0], 0);
-                string catName = args[1].CastToString() ?? "";
-                string hex = (args[2].CastToString() ?? "").Trim();
-                if (hex.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) hex = hex.Substring(2);
-                byte[] blob;
-                try { blob = Convert.FromHexString(hex); }
-                catch { return DynValue.NewBoolean(false); }
-                return DynValue.NewBoolean(VsTransport.SendCatBlob(saveId, catName, blob));
-            }
-            return DynValue.NewBoolean(false);
-        });
-        net["parseCatBlob"] = (Func<string, Table?>)(hexPayload =>
-        {
-            if (string.IsNullOrWhiteSpace(hexPayload)) return null;
-            string trimmed = hexPayload.Trim();
-            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                trimmed = trimmed.Substring(2);
-            byte[] bytes;
-            try { bytes = Convert.FromHexString(trimmed); }
-            catch { return null; }
-            if (!VsTransport.TryParseCatBlob(bytes, out ulong saveId, out string catName, out byte[] blob, out _))
-                return null;
-            var t = new Table(_lua);
-            t["saveId"] = saveId == ulong.MaxValue ? "~0ULL" : saveId.ToString();
-            t["catId"] = saveId <= int.MaxValue ? (double)saveId : -1.0;
-            t["name"] = catName;
-            t["size"] = blob.Length;
-            t["blobHex"] = Convert.ToHexString(blob);
-            return t;
-        });
-        net["poll"] = (Func<int>)(() => VsTransport.Poll());
-        net["disconnect"] = (Action)(() => VsTransport.Disconnect());
-        net["status"] = (Func<string>)(() => VsTransport.StatusSummary());
-        net["role"] = (Func<string>)(() => VsTransport.Role);
-        net["isConnected"] = (Func<bool>)(() => VsTransport.IsConnected);
-
-        // mew.net.p2p — Steamworks ISteamNetworkingMessages P2P with automatic TCP fallback
-        var p2p = new Table(_lua);
-        net["p2p"] = p2p;
-        p2p["available"] = (Func<bool>)(() => SteamP2pTransport.IsSteamAvailable);
-        p2p["status"] = (Func<string>)(() => SteamP2pTransport.StatusSummary());
-        p2p["localSteamId"] = (Func<string>)(() => $"0x{SteamP2pTransport.LocalSteamId:X16}");
-        p2p["lobbyCode"] = (Func<string>)(() => SteamP2pTransport.LobbyCode);
-        p2p["createLobby"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            int maxMembers = args.Count >= 1 && args[0].Type == DataType.Number ? (int)args[0].Number : 2;
-            int tcpPort = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 19450;
-            bool pub = args.Count >= 3 && args[2].Type == DataType.Boolean && args[2].Boolean;
-            bool ok = SteamP2pTransport.CreateLobby(maxMembers, tcpPort, pub);
-            return DynValue.NewTuple(DynValue.NewBoolean(ok), DynValue.NewString(SteamP2pTransport.LobbyCode));
-        });
-        p2p["joinLobby"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1) return DynValue.NewBoolean(false);
-            string code = args[0].CastToString();
-            string host = args.Count >= 2 && args[1].Type == DataType.String ? args[1].String : "127.0.0.1";
-            int port = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : 19450;
-            return DynValue.NewBoolean(SteamP2pTransport.JoinLobby(code, host, port));
-        });
-        p2p["send"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1) return DynValue.NewBoolean(false);
-            string payloadStr = args[0].CastToString() ?? "";
-            int ch = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 0;
-            bool isHex = args.Count >= 3 && args[2].Type == DataType.Boolean && args[2].Boolean;
-            byte[] bytes;
-            if (isHex)
-            {
-                string trimmed = payloadStr.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-                    ? payloadStr.Substring(2) : payloadStr;
-                try { bytes = Convert.FromHexString(trimmed); }
-                catch { return DynValue.NewBoolean(false); }
-            }
-            else
-            {
-                bytes = System.Text.Encoding.UTF8.GetBytes(payloadStr);
-            }
-            return DynValue.NewBoolean(SteamP2pTransport.SendPacket(bytes, ch));
-        });
-        p2p["poll"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            int ch = args.Count >= 1 && args[0].Type == DataType.Number ? (int)args[0].Number : 0;
-            var pkts = SteamP2pTransport.PollPackets(ch);
-            var outList = new Table(_lua);
-            for (int i = 0; i < pkts.Count; i++)
-            {
-                var p = pkts[i];
-                var row = new Table(_lua);
-                row["senderSteamId"] = $"0x{p.SenderSteamId:X16}";
-                row["senderEndpoint"] = p.SenderEndpoint;
-                row["channel"] = p.Channel;
-                row["size"] = p.Data.Length;
-                row["payload"] = System.Text.Encoding.UTF8.GetString(p.Data);
-                row["rawHex"] = Convert.ToHexString(p.Data);
-                outList[i + 1] = row;
-            }
-            return DynValue.NewTable(outList);
-        });
-        p2p["disconnect"] = (Action)(() => SteamP2pTransport.Disconnect());
-
-        // mew.net.matchmaker — NativeAOT HTTP + RFC 6455 WebSocket Internet Matchmaking & Relay
-        var matchmaker = new Table(_lua);
-        net["matchmaker"] = matchmaker;
-        matchmaker["setServer"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string url = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            MatchmakerClient.SetServerUrl(url);
-            return DynValue.Nil;
-        });
-        matchmaker["getServer"] = (Func<string>)(() => MatchmakerClient.GetServerUrl());
-        matchmaker["health"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string? url = OptLuaString(args, 0);
-            return DynValue.NewString(MatchmakerClient.CheckHealthJson(url));
-        });
-        matchmaker["quickMatch"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string mode = OptLuaString(args, 0) ?? "vs_1v1";
-            string arena = OptLuaString(args, 1) ?? "open_pit";
-            string playerName = OptLuaString(args, 2) ?? "Player";
-            string? url = OptLuaString(args, 3);
-            string protocol = OptLuaString(args, 4) ?? "modthemew";
-            return DynValue.NewBoolean(MatchmakerClient.QuickMatch(mode, arena, playerName, url, protocol));
-        });
-        matchmaker["createRoom"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string mode = OptLuaString(args, 0) ?? "vs_1v1";
-            string arena = OptLuaString(args, 1) ?? "open_pit";
-            string playerName = OptLuaString(args, 2) ?? "Player";
-            int maxPlayers = args.Count >= 4 && args[3].Type == DataType.Number ? (int)args[3].Number : 2;
-            bool isPublic = args.Count < 5 || args[4].IsNil() || (args[4].Type == DataType.Boolean ? args[4].Boolean : args[4].CastToBool());
-            string? url = OptLuaString(args, 5);
-            string protocol = OptLuaString(args, 6) ?? "modthemew";
-            bool allowSpectators = args.Count < 8 || args[7].IsNil() || (args[7].Type == DataType.Boolean ? args[7].Boolean : args[7].CastToBool());
-            string roomCode = MatchmakerClient.CreateRoom(mode, arena, playerName, maxPlayers, isPublic, url, protocol, allowSpectators);
-            return DynValue.NewString(roomCode ?? "");
-        });
-        matchmaker["joinRoom"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1 || args[0].IsNil())
-                return DynValue.NewBoolean(false);
-            string roomCode = args[0].CastToString() ?? "";
-            string playerName = OptLuaString(args, 1) ?? "Player";
-            string? url = OptLuaString(args, 2);
-            string protocol = OptLuaString(args, 3) ?? "modthemew";
-            return DynValue.NewBoolean(MatchmakerClient.JoinRoom(roomCode, playerName, url, protocol));
-        });
-        matchmaker["spectateRoom"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 1 || args[0].IsNil())
-                return DynValue.NewBoolean(false);
-            string roomCode = args[0].CastToString() ?? "";
-            string spectatorName = OptLuaString(args, 1) ?? "Spectator";
-            string? url = OptLuaString(args, 2);
-            string protocol = OptLuaString(args, 3) ?? "modthemew";
-            return DynValue.NewBoolean(MatchmakerClient.SpectateRoom(roomCode, spectatorName, url, protocol));
-        });
-        matchmaker["leaveRoom"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string? roomCode = OptLuaString(args, 0);
-            string? url = OptLuaString(args, 1);
-            string? hostToken = OptLuaString(args, 2);
-            return DynValue.NewBoolean(MatchmakerClient.LeaveRoom(roomCode, url, hostToken));
-        });
-        matchmaker["isSpectator"] = (Func<bool>)(() => MatchmakerClient.IsSpectator);
-        matchmaker["spectatorCount"] = (Func<int>)(() => MatchmakerClient.SpectatorCount);
-        matchmaker["lobbies"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string? mode = OptLuaString(args, 0);
-            string? url = OptLuaString(args, 1);
-            string protocol = OptLuaString(args, 2) ?? "modthemew";
-            return DynValue.NewString(MatchmakerClient.ListLobbiesJson(mode, url, protocol));
-        });
-        matchmaker["cancelQueue"] = (Func<bool>)(() => MatchmakerClient.CancelQueue());
-        matchmaker["disconnect"] = (Action)(() => MatchmakerClient.Disconnect());
-        matchmaker["status"] = (Func<string>)(() => MatchmakerClient.GetStatusJson());
-        matchmaker["sendJson"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 2 || args[0].IsNil())
-                return DynValue.NewBoolean(false);
-            string msgType = args[0].CastToString() ?? "";
-            string jsonPayload = args[1].IsNil() ? "" : (args[1].CastToString() ?? "");
-            int toSeat = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : 0;
-            return DynValue.NewBoolean(MatchmakerClient.SendRelayJson(msgType, jsonPayload, toSeat));
-        });
-        matchmaker["sendBinary"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            if (args.Count < 2 || args[0].IsNil())
-                return DynValue.NewBoolean(false);
-            string msgType = args[0].CastToString() ?? "";
-            string rawPayload = args[1].IsNil() ? "" : (args[1].CastToString() ?? "");
-            int toSeat = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : 0;
-            byte[] bytes = DecodeBase64OrUtf8Bytes(rawPayload);
-            return DynValue.NewBoolean(MatchmakerClient.SendRelayBinary(msgType, bytes, toSeat));
-        });
-
-        // Shared-HP Raid Events API (`mew.net.raids.*`)
-        Script luaInst = _lua;
-        DynValue DecodeJsonTuple(string rawJson)
-        {
-            try
-            {
-                object? parsed = ModStorage.ParseJsonValue(rawJson);
-                return DynValue.NewTuple(ModStorage.ToDynValue(luaInst, parsed), DynValue.NewString(rawJson));
-            }
-            catch
-            {
-                return DynValue.NewTuple(DynValue.Nil, DynValue.NewString(rawJson));
-            }
-        }
-        string EncodeLuaArgToJson(CallbackArguments args, int index)
-        {
-            if (args.Count <= index || args[index].IsNil())
-                return "{}";
-            if (args[index].Type == DataType.String)
-                return args[index].String;
-            return ModStorage.ToJson(ModStorage.FromDynValue(args[index]), indented: false);
-        }
-
-        var raidsTbl = new Table(_lua);
-        net["raids"] = raidsTbl;
-        raidsTbl["create"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.CreateRaidJson(EncodeLuaArgToJson(args, 0), OptLuaString(args, 1))));
-        raidsTbl["list"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.ListRaidsJson(OptLuaString(args, 0), OptLuaString(args, 1) ?? "modthemew")));
-        raidsTbl["get"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.GetRaidJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1))));
-        raidsTbl["join"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.JoinRaidJson(OptLuaString(args, 0) ?? "", EncodeLuaArgToJson(args, 1), OptLuaString(args, 2))));
-        raidsTbl["reportDamage"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.ReportRaidDamageJson(OptLuaString(args, 0) ?? "", EncodeLuaArgToJson(args, 1), OptLuaString(args, 2))));
-        raidsTbl["close"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.CloseRaidJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1) ?? "", OptLuaString(args, 2))));
-
-        // Online Tournament Brackets API (`mew.net.tournaments.*`)
-        var tournamentsTbl = new Table(_lua);
-        net["tournaments"] = tournamentsTbl;
-        tournamentsTbl["create"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.CreateTournamentJson(EncodeLuaArgToJson(args, 0), OptLuaString(args, 1))));
-        tournamentsTbl["list"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.ListTournamentsJson(OptLuaString(args, 0), OptLuaString(args, 1) ?? "modthemew")));
-        tournamentsTbl["get"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.GetTournamentJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1))));
-        tournamentsTbl["join"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.JoinTournamentJson(OptLuaString(args, 0) ?? "", EncodeLuaArgToJson(args, 1), OptLuaString(args, 2))));
-        tournamentsTbl["start"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.StartTournamentJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1) ?? "", OptLuaString(args, 2))));
-        tournamentsTbl["openMatchRoom"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string code = OptLuaString(args, 0) ?? "";
-            int matchId = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 1;
-            string hostToken = OptLuaString(args, 2) ?? "";
-            return DecodeJsonTuple(MatchmakerClient.CreateTournamentMatchRoomJson(code, matchId, hostToken, OptLuaString(args, 3)));
-        });
-        tournamentsTbl["reportResult"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string code = OptLuaString(args, 0) ?? "";
-            int matchId = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 1;
-            return DecodeJsonTuple(MatchmakerClient.ReportTournamentMatchResultJson(code, matchId, EncodeLuaArgToJson(args, 2), OptLuaString(args, 3)));
-        });
-
-        // Retired-Cat Prestige Gauntlet API (`mew.net.gauntlet.*`)
-        var gauntletTbl = new Table(_lua);
-        net["gauntlet"] = gauntletTbl;
-        gauntletTbl["uploadDefender"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.UploadGauntletDefenderJson(EncodeLuaArgToJson(args, 0), OptLuaString(args, 1))));
-        gauntletTbl["listDefenders"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.ListGauntletDefendersJson(OptLuaString(args, 0), OptLuaString(args, 1), OptLuaString(args, 2) ?? "modthemew")));
-        gauntletTbl["getDefender"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.GetGauntletDefenderJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1))));
-        gauntletTbl["removeDefender"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.RemoveGauntletDefenderJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1) ?? "", OptLuaString(args, 2))));
-        gauntletTbl["setLiveDefense"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.SetGauntletLiveDefenseJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1) ?? "", OptLuaString(args, 2), OptLuaString(args, 3))));
-        gauntletTbl["startRun"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.StartGauntletRunJson(EncodeLuaArgToJson(args, 0), OptLuaString(args, 1))));
-        gauntletTbl["getRun"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.GetGauntletRunJson(OptLuaString(args, 0) ?? "", OptLuaString(args, 1))));
-        gauntletTbl["reportStage"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-            DecodeJsonTuple(MatchmakerClient.ReportGauntletStageJson(OptLuaString(args, 0) ?? "", EncodeLuaArgToJson(args, 1), OptLuaString(args, 2))));
-
         // ── Runtime GON & SWF Asset Data-Plane API (mew.gon / mew.assets) ──
+        Script luaInst = _lua;
         var gon = new Table(_lua);
         mew["gon"] = gon;
         gon["append"] = (Func<string, string, DynValue>)((path, snippet) =>
@@ -2425,39 +2244,75 @@ public static class LuaEngine
         classesTbl["_markHooks"] = (Action<string, bool>)((id, has) => ClassRegistry.MarkClassHasLuaHooks(id, has));
         classesTbl["_unregisterNative"] = (Func<string, bool>)(id => ClassRegistry.UnregisterLuaClass(id));
 
-        // ── Win32 Status & Lua Console HUD + VS Lobby + MewUI + Zero-Mouse UI API (mew.ui) ──
+        // ── In-Game OpenGL Overlay HUD, Retained Panels, MewUI & Zero-Mouse UI API (mew.ui) ──
         var ui = new Table(_lua);
         mew["ui"] = ui;
         ui["show"] = (Action)(() => HudBridge.SetVisible(true));
         ui["hide"] = (Action)(() => HudBridge.SetVisible(false));
         ui["toggle"] = (Action)(() => HudBridge.Toggle());
         ui["isVisible"] = (Func<bool>)(() => HudBridge.IsVisible);
+        ui["overlayAvailable"] = (Func<bool>)(() => HudBridge.OverlayAvailable);
         ui["setStatus"] = (Action<string>)(text => HudBridge.SetCustomStatus(text));
         ui["log"] = (Action<string>)(line => HudBridge.AppendLog(line));
         ui["scriptToggle"] = (Action)(() => HudBridge.ScriptToggle());
         ui["scriptShow"] = (Action)(() => HudBridge.ScriptSetVisible(true));
         ui["scriptHide"] = (Action)(() => HudBridge.ScriptSetVisible(false));
-        ui["lobbyToggle"] = (Action)(() => LobbyBridge.Toggle());
-        ui["lobbyVisible"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+
+        var panelTbl = new Table(_lua);
+        ui["panel"] = panelTbl;
+        panelTbl["isAvailable"] = (Func<bool>)(() => HudBridge.OverlayAvailable);
+        panelTbl["upsert"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            if (args.Count >= 1 && args[0].Type == DataType.Boolean)
-                LobbyBridge.SetVisible(args[0].Boolean);
-            return DynValue.NewBoolean(LobbyBridge.IsVisible);
+            if (args.Count < 2 || args[0].IsNil() || args[1].IsNil())
+                return DynValue.NewBoolean(false);
+            string panelId = args[0].CastToString() ?? "";
+            if (string.IsNullOrWhiteSpace(panelId))
+                return DynValue.NewBoolean(false);
+
+            string specJson;
+            if (args[1].Type == DataType.String)
+            {
+                specJson = args[1].String;
+            }
+            else if (args[1].Type == DataType.Table)
+            {
+                try
+                {
+                    object? clr = ModStorage.FromDynValue(args[1]);
+                    NormalizeOverlaySpecArrays(clr);
+                    specJson = ModStorage.ToJson(clr, indented: false);
+                }
+                catch (Exception ex)
+                {
+                    ModTheMewCore.Log($"[Overlay] Failed to serialize panel '{panelId}' spec table: {ex.Message}");
+                    return DynValue.NewBoolean(false);
+                }
+            }
+            else
+            {
+                return DynValue.NewBoolean(false);
+            }
+
+            return DynValue.NewBoolean(HudBridge.OverlayUpsertLuaPanel(panelId, specJson));
         });
-        ui["lobbyRefresh"] = (Func<int>)(() => LobbyBridge.RefreshRoster());
-        ui["lobbyStatus"] = (Action<string>)(text => LobbyBridge.SetStatus(text));
-        ui["lobbySetBanner"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        panelTbl["show"] = (Func<string, bool>)(panelId => HudBridge.OverlaySetPanelVisible(panelId, true));
+        panelTbl["hide"] = (Func<string, bool>)(panelId => HudBridge.OverlaySetPanelVisible(panelId, false));
+        panelTbl["setVisible"] = (Func<string, bool, bool>)((panelId, visible) => HudBridge.OverlaySetPanelVisible(panelId, visible));
+        panelTbl["isVisible"] = (Func<string, bool>)(panelId => HudBridge.OverlayIsPanelVisible(panelId));
+        panelTbl["remove"] = (Func<string, bool>)(panelId => HudBridge.OverlayRemovePanel(panelId));
+        panelTbl["onAction"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
         {
-            string text = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            int highlightKind = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 0;
-            LobbyBridge.SetBanner(text, highlightKind);
-            return DynValue.Nil;
-        });
-        ui["lobbySetRoomCode"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            string code = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
-            LobbyBridge.SetRoomCode(code);
-            return DynValue.Nil;
+            if (args.Count < 1 || args[0].IsNil())
+                return DynValue.NewBoolean(false);
+            string panelId = args[0].CastToString() ?? "";
+            if (string.IsNullOrWhiteSpace(panelId))
+                return DynValue.NewBoolean(false);
+
+            Closure? fn = args.Count >= 2 && args[1].Type == DataType.Function ? args[1].Function : null;
+            if (args.Count >= 2 && !args[1].IsNil() && fn == null)
+                return DynValue.NewBoolean(false);
+
+            return DynValue.NewBoolean(HudBridge.OverlaySetLuaActionCallback(panelId, fn, ModRegistry.CurrentLoadingModId));
         });
 
         var mewui = new Table(_lua);
@@ -2468,6 +2323,155 @@ public static class LuaEngine
         mewui["log"] = (Func<string, bool>)(msg => MewUiBridge.LogMessage(msg));
         mewui["setText"] = (Func<string, string, bool>)((path, text) => MewUiBridge.SetText(path, text));
         mewui["setVisible"] = (Func<string, bool, bool>)((path, vis) => MewUiBridge.SetVisible(path, vis));
+
+        // ── Native Flash/SWF Player UI Engine (mew.ui.swf) ───────────
+        var swfTbl = new Table(_lua);
+        ui["swf"] = swfTbl;
+        swfTbl["available"] = (Func<bool>)(() => NativeSwfUi.IsAvailable);
+        swfTbl["status"] = (Func<Table>)(() =>
+        {
+            var snap = NativeSwfUi.GetStatusSnapshot();
+            var t = new Table(_lua);
+            foreach (var kv in snap)
+                t[kv.Key] = ModStorage.ToDynValue(_lua, kv.Value);
+            return t;
+        });
+        swfTbl["loadSwf"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.NewBoolean(false);
+            string path = args[0].CastToString() ?? "";
+            return DynValue.NewBoolean(NativeSwfUi.LoadSwf(path, ModRegistry.CurrentLoadingModId) > 0);
+        });
+        swfTbl["confirm"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.NewBoolean(false);
+            string prompt = args[0].CastToString() ?? "";
+            Closure? onYes = args.Count >= 2 && args[1].Type == DataType.Function ? args[1].Function : null;
+            Closure? onNo = args.Count >= 3 && args[2].Type == DataType.Function ? args[2].Function : null;
+            string? yesLbl = args.Count >= 4 && !args[3].IsNil() ? args[3].CastToString() : null;
+            string? noLbl = args.Count >= 5 && !args[4].IsNil() ? args[4].CastToString() : null;
+            string owner = ModRegistry.CurrentLoadingModId;
+            return DynValue.NewBoolean(NativeSwfUi.ShowConfirm(prompt, confirmed =>
+            {
+                Closure? cb = confirmed ? onYes : onNo;
+                if (cb != null)
+                    CoreThread.EnqueueMainThread(() => InvokeClosureSafe(cb, owner, DynValue.NewBoolean(confirmed)));
+            }, yesLbl, noLbl));
+        });
+        swfTbl["upsertPanel"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2 || args[0].IsNil() || args[1].IsNil()) return DynValue.NewBoolean(false);
+            string panelId = args[0].CastToString() ?? "";
+            if (string.IsNullOrWhiteSpace(panelId)) return DynValue.NewBoolean(false);
+            string specJson;
+            if (args[1].Type == DataType.String)
+                specJson = args[1].String;
+            else if (args[1].Type == DataType.Table)
+            {
+                try
+                {
+                    object? clr = ModStorage.FromDynValue(args[1]);
+                    NormalizeOverlaySpecArrays(clr);
+                    specJson = ModStorage.ToJson(clr, indented: false);
+                }
+                catch { return DynValue.NewBoolean(false); }
+            }
+            else return DynValue.NewBoolean(false);
+            return DynValue.NewBoolean(NativeSwfUi.UpsertLuaPanel(panelId, specJson));
+        });
+        swfTbl["showPanel"] = (Func<string, bool>)(id => NativeSwfUi.SetPanelVisible(id, true));
+        swfTbl["hidePanel"] = (Func<string, bool>)(id => NativeSwfUi.SetPanelVisible(id, false));
+        swfTbl["setPanelVisible"] = (Func<string, bool, bool>)((id, vis) => NativeSwfUi.SetPanelVisible(id, vis));
+        swfTbl["isPanelVisible"] = (Func<string, bool>)(id => NativeSwfUi.IsPanelVisible(id));
+        swfTbl["removePanel"] = (Func<string, bool>)(id => NativeSwfUi.RemovePanel(id));
+        swfTbl["onPanelAction"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.NewBoolean(false);
+            string panelId = args[0].CastToString() ?? "";
+            if (string.IsNullOrWhiteSpace(panelId)) return DynValue.NewBoolean(false);
+            Closure? fn = args.Count >= 2 && args[1].Type == DataType.Function ? args[1].Function : null;
+            if (args.Count >= 2 && !args[1].IsNil() && fn == null) return DynValue.NewBoolean(false);
+            string owner = ModRegistry.CurrentLoadingModId;
+            if (fn == null)
+            {
+                NativeSwfUi.SetManagedActionCallback(panelId, null);
+                return DynValue.NewBoolean(true);
+            }
+            NativeSwfUi.SetManagedActionCallback(panelId, (pid, wid, payJson) =>
+            {
+                CoreThread.EnqueueMainThread(() =>
+                {
+                    DynValue payloadTbl = ParseJsonObjectForScript(fn.OwnerScript, payJson);
+                    InvokeClosureSafe(fn, owner, DynValue.NewString(wid), payloadTbl, DynValue.NewString(pid));
+                });
+            });
+            return DynValue.NewBoolean(true);
+        });
+        swfTbl["toast"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            string msg = args.Count >= 1 && !args[0].IsNil() ? (args[0].CastToString() ?? "") : "";
+            int durationMs = args.Count >= 2 && args[1].Type == DataType.Number ? (int)args[1].Number : 3500;
+            int kind = args.Count >= 3 && args[2].Type == DataType.Number ? (int)args[2].Number : NativeSwfUi.TOAST_ACCENT;
+            return DynValue.NewBoolean(NativeSwfUi.ShowToast(msg, durationMs, kind));
+        });
+        swfTbl["openScene"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 1 || args[0].IsNil()) return DynValue.NewBoolean(false);
+            string name = args[0].CastToString() ?? "";
+            double depth = args.Count >= 2 && args[1].Type == DataType.Number ? args[1].Number : 999985.0;
+            bool block = args.Count >= 3 && args[2].Type == DataType.Boolean && args[2].Boolean;
+            return DynValue.NewBoolean(NativeSwfUi.OpenLuaCustomScene(name, depth, block));
+        });
+        swfTbl["closeScene"] = (Func<string, bool>)(name => NativeSwfUi.CloseCustomScene(name));
+        swfTbl["addClip"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 4) return DynValue.NewNumber(0);
+            string scene = args[0].CastToString() ?? "";
+            string clip = args[1].CastToString() ?? "";
+            double x = args[2].Type == DataType.Number ? args[2].Number : 640.0;
+            double y = args[3].Type == DataType.Number ? args[3].Number : 360.0;
+            double sx = args.Count >= 5 && args[4].Type == DataType.Number ? args[4].Number : 1.0;
+            double sy = args.Count >= 6 && args[5].Type == DataType.Number ? args[5].Number : sx;
+            int layer = args.Count >= 7 && args[6].Type == DataType.Number ? (int)args[6].Number : 32;
+            double alpha = args.Count >= 8 && args[7].Type == DataType.Number ? args[7].Number : 1.0;
+            return DynValue.NewNumber(NativeSwfUi.AddCustomClip(scene, clip, x, y, sx, sy, layer, alpha));
+        });
+        swfTbl["addText"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 4) return DynValue.NewNumber(0);
+            string scene = args[0].CastToString() ?? "";
+            string text = args[1].CastToString() ?? "";
+            double x = args[2].Type == DataType.Number ? args[2].Number : 640.0;
+            double y = args[3].Type == DataType.Number ? args[3].Number : 360.0;
+            double scale = args.Count >= 5 && args[4].Type == DataType.Number ? args[4].Number : 1.2;
+            int layer = args.Count >= 6 && args[5].Type == DataType.Number ? (int)args[5].Number : 38;
+            float r = args.Count >= 7 && args[6].Type == DataType.Number ? (float)args[6].Number : 0.12f;
+            float g = args.Count >= 8 && args[7].Type == DataType.Number ? (float)args[7].Number : 0.10f;
+            float b = args.Count >= 9 && args[8].Type == DataType.Number ? (float)args[8].Number : 0.08f;
+            float a = args.Count >= 10 && args[9].Type == DataType.Number ? (float)args[9].Number : 1.0f;
+            return DynValue.NewNumber(NativeSwfUi.AddCustomText(scene, text, x, y, scale, layer, r, g, b, a));
+        });
+        swfTbl["setText"] = (Func<int, string, bool>)((h, t) => NativeSwfUi.SetCustomElementText(h, t));
+        swfTbl["setColor"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 4) return DynValue.NewBoolean(false);
+            int h = (int)args[0].Number;
+            float r = (float)args[1].Number, g = (float)args[2].Number, b = (float)args[3].Number;
+            float a = args.Count >= 5 && args[4].Type == DataType.Number ? (float)args[4].Number : 1.0f;
+            return DynValue.NewBoolean(NativeSwfUi.SetCustomElementColor(h, r, g, b, a));
+        });
+        swfTbl["setPos"] = (Func<int, double, double, bool>)((h, x, y) => NativeSwfUi.SetCustomElementPos(h, x, y));
+        swfTbl["setScale"] = (Func<int, double, double, bool>)((h, sx, sy) => NativeSwfUi.SetCustomElementScale(h, sx, sy));
+        swfTbl["setVisible"] = (Func<int, bool, bool>)((h, v) => NativeSwfUi.SetCustomElementVisible(h, v));
+        swfTbl["gotoFrame"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
+        {
+            if (args.Count < 2) return DynValue.NewBoolean(false);
+            int h = (int)args[0].Number;
+            string? child = args.Count >= 3 && !args[2].IsNil() ? args[2].CastToString() : null;
+            if (args[1].Type == DataType.String)
+                return DynValue.NewBoolean(NativeSwfUi.CustomElementGotoFrame(h, child, 0, args[1].String));
+            return DynValue.NewBoolean(NativeSwfUi.CustomElementGotoFrame(h, child, (int)args[1].Number, null));
+        });
         ui["buttons"] = (Func<Table>)(() =>
         {
             var result = new Table(_lua);
@@ -2512,14 +2516,14 @@ public static class LuaEngine
                 return DynValue.NewNumber(0);
             string scene = args[0].CastToString() ?? "MainMenu";
             string label = args[1].CastToString() ?? "";
-            int id = InGameMenu.AddCustomButton(scene, label, args[2].Function);
+            int id = CoreMenuRegistry.RegisterLuaButton(scene, label, args[2].Function);
             return DynValue.NewNumber(id);
         });
-        ui["removeButton"] = (Func<int, bool>)(id => InGameMenu.RemoveCustomButton(id));
+        ui["removeButton"] = (Func<int, bool>)(id => CoreMenuRegistry.RemoveByNumericId(id));
         ui["listButtons"] = (Func<Table>)(() =>
         {
             var res = new Table(_lua);
-            var list = InGameMenu.ListCustomButtons();
+            var list = CoreMenuRegistry.ListCustomButtons();
             for (int i = 0; i < list.Count; i++)
             {
                 var row = new Table(_lua);
@@ -2630,32 +2634,6 @@ public static class LuaEngine
         vfxTbl["combatSpeed"] = (Func<double>)(() => ModSdkExtensions.GetCombatSpeed());
         vfxTbl["setCombatSpeed"] = (Func<double, bool>)(mult => ModSdkExtensions.SetCombatSpeed(mult));
         vfxTbl["clearEffects"] = (Action)(() => GameControl.ClearCatEffects());
-
-        // ── Built-In Native In-Game Menu & Zero-`-dev_mode` Arena API (mew.menu) ──
-        var menu = new Table(_lua);
-        mew["menu"] = menu;
-        menu["openVsArena"] = CallbackFunction.FromDelegate(_lua, (ScriptExecutionContext _, CallbackArguments args) =>
-        {
-            bool showLobby = args.Count < 1 || args[0].IsNil() || (args[0].Type == DataType.Boolean ? args[0].Boolean : args[0].CastToBool());
-            return DynValue.NewBoolean(InGameMenu.RequestOpenVsArena(showLobby));
-        });
-        menu["leaveVsArena"] = (Func<bool>)(() => InGameMenu.RequestLeaveVsArena());
-        menu["state"] = (Func<Table>)(() =>
-        {
-            var st = InGameMenu.GetMenuState();
-            var t = new Table(_lua);
-            t["installed"] = st.TryGetValue("installed", out var vInst) && vInst is bool bInst ? bInst : InGameMenu.IsInstalled;
-            t["hooksOk"] = st.TryGetValue("hooksOk", out var vHooks) && vHooks is bool bHooks ? bHooks : InGameMenu.HooksOk;
-            t["inVsBattle"] = st.TryGetValue("inVsBattle", out var vVs) && vVs is bool bVs ? bVs : InGameMenu.IsInVsBattle;
-            t["originScene"] = st.TryGetValue("originScene", out var vOrig) && vOrig is string sOrig ? sOrig : (InGameMenu.OriginScene ?? "");
-            t["titleButtonInjected"] = st.TryGetValue("titleButtonInjected", out var vTitle) && vTitle is bool bTitle ? bTitle : InGameMenu.TitleButtonInjected;
-            t["houseButtonInjected"] = st.TryGetValue("houseButtonInjected", out var vHouse) && vHouse is bool bHouse ? bHouse : InGameMenu.HouseButtonInjected;
-            t["pauseButtonInjected"] = st.TryGetValue("pauseButtonInjected", out var vPause) && vPause is bool bPause ? bPause : InGameMenu.PauseButtonInjected;
-            t["activeScene"] = st.TryGetValue("activeScene", out var vAct) && vAct is string sAct ? sAct : (InGameMenu.ActiveScene ?? "");
-            t["hasDirector"] = st.TryGetValue("hasDirector", out var vDir) && vDir is bool bDir ? bDir : InGameMenu.HasDirector;
-            t["lastError"] = st.TryGetValue("lastError", out var vErr) && vErr is string sErr ? sErr : (InGameMenu.LastError ?? "");
-            return t;
-        });
 
         // Bind any native C-ABI extensions registered via MTM_RegisterNativeFn
         _mewTable = mew;
@@ -2774,54 +2752,32 @@ public static class LuaEngine
             ModTheMewCore.Log($"[Lua] {string.Join("\t", parts)}");
             return DynValue.Nil;
         });
+
+        // Notify ABI v3 native plugins that the fresh `mew` table is ready (before ModRegistry.LoadAll runs)
+        // so native extensions can re-install rich Lua wrapper tables seamlessly on every hot-reload.
+        EventBus.DispatchNativeOnly(
+            "core.luaApiReady",
+            $"{{\"apiVersion\":{CoreBridge.ApiVersion},\"version\":\"{ModTheMewCore.Version}\"}}");
     }
 
     // ── Helpers ────────────────────────────────────────────────────
 
-    private static string? OptLuaString(CallbackArguments args, int index)
+    private static Table BuildInventoryStateTable(Script lua)
     {
-        if (index < 0 || index >= args.Count) return null;
-        var v = args[index];
-        if (v.IsNil() || v.Type == DataType.Void) return null;
-        string? s = v.CastToString();
-        return string.IsNullOrWhiteSpace(s) ? null : s;
-    }
-
-    private static byte[] DecodeBase64OrUtf8Bytes(string rawPayload)
-    {
-        if (string.IsNullOrEmpty(rawPayload))
-            return Array.Empty<byte>();
-
-        try
-        {
-            return Convert.FromBase64String(rawPayload);
-        }
-        catch
-        {
-            // Support URL-safe base64 (`-`/`_`, optional `=` padding) before falling back to raw UTF-8
-            bool looksBase64Url = true;
-            for (int i = 0; i < rawPayload.Length; i++)
-            {
-                char c = rawPayload[i];
-                bool ok = (c >= 'A' && c <= 'Z') ||
-                          (c >= 'a' && c <= 'z') ||
-                          (c >= '0' && c <= '9') ||
-                          c == '+' || c == '/' || c == '-' || c == '_' || c == '=';
-                if (!ok) { looksBase64Url = false; break; }
-            }
-
-            if (looksBase64Url && (rawPayload.Contains('-') || rawPayload.Contains('_')) && (rawPayload.Length % 4 != 1))
-            {
-                string norm = rawPayload.Replace('-', '+').Replace('_', '/');
-                int mod = norm.Length % 4;
-                if (mod == 2) norm += "==";
-                else if (mod == 3) norm += "=";
-                try { return Convert.FromBase64String(norm); }
-                catch { }
-            }
-
-            return System.Text.Encoding.UTF8.GetBytes(rawPayload);
-        }
+        var t = new Table(lua);
+        t["available"] = ModSdkExtensions.IsInventoryAvailable();
+        t["inventoryPtr"] = $"0x{ModSdkExtensions.ResolveInventoryPtr():X}";
+        t["adventureCoins"] = ModSdkExtensions.GetAdventureCoins();
+        t["adventureFood"] = ModSdkExtensions.GetAdventureFood();
+        t["adventureBoxes"] = ModSdkExtensions.GetAdventureBoxes();
+        t["backpackCount"] = ModSdkExtensions.GetInventoryCount("backpack");
+        t["storageCount"] = ModSdkExtensions.GetInventoryCount("storage");
+        t["trashCount"] = ModSdkExtensions.GetInventoryCount("trash");
+        t["butchStorageCount"] = ModSdkExtensions.GetInventoryCount("butchstorage");
+        t["equippedCount"] = ModSdkExtensions.GetInventoryCount("equipped");
+        t["totalCount"] = ModSdkExtensions.GetInventoryCount(null);
+        t["isV12"] = GameResolver.IsV12OrNewer;
+        return t;
     }
 
     private static Table BuildInspectionTable(Script lua, CombatHooks.CharacterInspection insp)
@@ -2836,8 +2792,21 @@ public static class LuaEngine
         t["shield"] = insp.Shield;
         t["divineShield"] = insp.DivineShield;
         t["dead"] = insp.Dead;
+        t["countAsDead"] = insp.CountAsDead;
+        t["possiblyReviving"] = insp.PossiblyReviving;
+        t["passivesDead"] = insp.PassivesDead;
+        t["diedToDamage"] = insp.DiedToDamage;
         t["isPlayer"] = insp.IsPlayerCat;
         t["isSummon"] = insp.IsSummon;
+        t["isChampion"] = insp.IsChampion;
+        t["isElite"] = insp.IsElite;
+        t["baseMove"] = insp.BaseMove;
+        t["initiative"] = insp.Initiative;
+        t["manaRegen"] = insp.ManaRegen;
+        t["hpRegen"] = insp.HpRegen;
+        t["critChance"] = insp.CritChance;
+        t["basicMovesUsed"] = insp.BasicMovesUsed;
+        t["spellsUsed"] = insp.SpellsUsed;
         t["type"] = insp.Type;
         t["faction"] = insp.Faction;
         t["brainFaction"] = insp.BrainFaction;
@@ -2928,203 +2897,19 @@ public static class LuaEngine
         return row;
     }
 
-    private static PortableTurnAction LuaTableToPortableAction(Table tbl)
+    private static Table BuildPassiveInfoTable(Script lua, ModSdkExtensions.PassiveInfo p)
     {
-        int actionKind = ReadLuaInt(tbl, "actionKind", ReadLuaInt(tbl, "kind", 0));
-        int slotKind = ReadLuaInt(tbl, "slotKind", ActionCodec.SLOT_NONE);
-        int slotIndex = ReadLuaInt(tbl, "slotIndex", -1);
-        string gonName = tbl.Get("abilityGonName").Type == DataType.String ? tbl.Get("abilityGonName").String : "";
-        int actorIdx = ReadLuaInt(tbl, "actorIndex", -1);
-        ulong actorSaveId = ParseLuaU64(tbl.Get("actorSaveId"), 0);
-        int tileX = ReadLuaInt(tbl, "tileX", 0);
-        int tileY = ReadLuaInt(tbl, "tileY", 0);
-
-        int orient;
-        if (tbl.Get("orient").Type == DataType.Number)
-        {
-            orient = (int)tbl.Get("orient").Number;
-        }
-        else
-        {
-            int ox = ReadLuaInt(tbl, "orientX", 0);
-            int oy = ReadLuaInt(tbl, "orientY", 0);
-            orient = ActionCodec.PackOrient(ox, oy);
-        }
-
-        int facingX = ReadLuaInt(tbl, "facingX", 0);
-        int facingY = ReadLuaInt(tbl, "facingY", 0);
-        ulong rngBefore = tbl.Get("rngHashBefore").IsNil()
-            ? SyncEngine.ComputeRngHash()
-            : ParseLuaHexOrU64(tbl.Get("rngHashBefore"), 0);
-        ulong boardBefore = tbl.Get("boardHashBefore").IsNil()
-            ? SyncEngine.ComputeBoardHash(out _)
-            : ParseLuaHexOrU64(tbl.Get("boardHashBefore"), 0);
-
-        return new PortableTurnAction
-        {
-            ActionKind = actionKind,
-            SlotKind = slotKind,
-            SlotIndex = slotIndex,
-            AbilityGonName = gonName,
-            ActorIndex = actorIdx,
-            ActorSaveId = actorSaveId,
-            TileX = tileX,
-            TileY = tileY,
-            Orient = orient,
-            FacingX = facingX,
-            FacingY = facingY,
-            RngHashBefore = rngBefore,
-            BoardHashBefore = boardBefore,
-        };
-    }
-
-    private static Table PortableActionToLuaTable(Script lua, PortableTurnAction pta)
-    {
-        ActionCodec.UnpackOrient(pta.Orient, out int ox, out int oy);
-        var t = new Table(lua);
-        t["actionKind"] = pta.ActionKind;
-        t["slotKind"] = pta.SlotKind;
-        t["slotIndex"] = pta.SlotIndex;
-        t["abilityGonName"] = pta.AbilityGonName;
-        t["actorIndex"] = pta.ActorIndex;
-        t["actorSaveId"] = pta.ActorSaveId == ulong.MaxValue ? "~0ULL" : pta.ActorSaveId.ToString();
-        t["tileX"] = pta.TileX;
-        t["tileY"] = pta.TileY;
-        t["orient"] = pta.Orient;
-        t["orientX"] = ox;
-        t["orientY"] = oy;
-        t["facingX"] = pta.FacingX;
-        t["facingY"] = pta.FacingY;
-        t["rngHashBefore"] = $"{pta.RngHashBefore:X16}";
-        t["boardHashBefore"] = $"{pta.BoardHashBefore:X16}";
-        return t;
-    }
-
-    private static Table BoardSnapshotToLuaTable(Script lua, BoardSnapshot snap)
-    {
-        var t = new Table(lua);
-        t["turnNumber"] = snap.TurnNumber;
-        t["boardHash"] = $"{snap.BoardHash:X16}";
-        t["rngHash"] = $"{snap.RngHash:X16}";
-
-        var rngTbl = new Table(lua);
-        for (int i = 0; i < 8; i++)
-            rngTbl[i + 1] = (double)(snap.RngState != null && i < snap.RngState.Length ? snap.RngState[i] : 0u);
-        t["rngState"] = rngTbl;
-
-        var unitsTbl = new Table(lua);
-        for (int i = 0; i < snap.Units.Count; i++)
-        {
-            var u = snap.Units[i];
-            var row = new Table(lua);
-            row["saveId"] = u.SaveId == ulong.MaxValue ? "~0ULL" : u.SaveId.ToString();
-            row["name"] = u.Name;
-            row["faction"] = u.Faction;
-            row["hp"] = u.Hp;
-            row["maxHp"] = u.MaxHp;
-            row["shield"] = u.Shield;
-            row["dead"] = u.Dead;
-            row["tileX"] = u.TileX;
-            row["tileY"] = u.TileY;
-            row["facingX"] = u.FacingX;
-            row["facingY"] = u.FacingY;
-            if (u.CharPtr != 0)
-                row["ptr"] = $"0x{u.CharPtr:X}";
-            unitsTbl[i + 1] = row;
-        }
-        t["unitCount"] = snap.Units.Count;
-        t["units"] = unitsTbl;
-        t["hex"] = BoardSync.EncodeSnapshotHex(snap);
-        return t;
-    }
-
-    private static BoardSnapshot LuaTableToBoardSnapshot(Table tbl)
-    {
-        var rng = new uint[8];
-        DynValue rngVal = tbl.Get("rngState");
-        if (rngVal.Type == DataType.Table)
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                DynValue w = rngVal.Table.Get(i + 1);
-                if (w.Type == DataType.Number)
-                    rng[i] = (uint)(long)w.Number;
-                else if (w.Type == DataType.String)
-                    rng[i] = (uint)ParseLuaHexOrU64(w, 0);
-            }
-        }
-
-        var units = new List<UnitSyncState>();
-        DynValue unitsVal = tbl.Get("units");
-        if (unitsVal.Type == DataType.Table)
-        {
-            for (int i = 1; ; i++)
-            {
-                DynValue rowVal = unitsVal.Table.Get(i);
-                if (rowVal.Type != DataType.Table) break;
-                Table row = rowVal.Table;
-                units.Add(new UnitSyncState
-                {
-                    SaveId = ParseLuaU64(row.Get("saveId"), 0),
-                    Name = row.Get("name").Type == DataType.String ? row.Get("name").String : "",
-                    Faction = ReadLuaInt(row, "faction", 0),
-                    Hp = ReadLuaInt(row, "hp", 0),
-                    MaxHp = ReadLuaInt(row, "maxHp", 0),
-                    Shield = ReadLuaInt(row, "shield", 0),
-                    Dead = row.Get("dead").Type == DataType.Boolean && row.Get("dead").Boolean,
-                    TileX = ReadLuaInt(row, "tileX", 0),
-                    TileY = ReadLuaInt(row, "tileY", 0),
-                    FacingX = ReadLuaInt(row, "facingX", 0),
-                    FacingY = ReadLuaInt(row, "facingY", 0),
-                });
-            }
-        }
-
-        ulong rngHash = ParseLuaHexOrU64(tbl.Get("rngHash"), 0);
-        if (rngHash == 0)
-            rngHash = SyncEngine.ComputeRngHashFromWords(rng);
-
-        return new BoardSnapshot
-        {
-            TurnNumber = ReadLuaInt(tbl, "turnNumber", 0),
-            BoardHash = ParseLuaHexOrU64(tbl.Get("boardHash"), 0),
-            RngHash = rngHash,
-            RngState = rng,
-            Units = units,
-        };
-    }
-
-    private static int ReadLuaInt(Table tbl, string key, int fallback)
-    {
-        DynValue v = tbl.Get(key);
-        return v.Type == DataType.Number ? (int)v.Number : fallback;
-    }
-
-    private static ulong[] ParseLuaSaveIdList(DynValue val)
-    {
-        if (val == null || val.Type != DataType.Table)
-            return Array.Empty<ulong>();
-
-        var list = new List<ulong>();
-        Table tbl = val.Table;
-        for (int i = 1; ; i++)
-        {
-            DynValue elem = tbl.Get(i);
-            if (elem.IsNil()) break;
-
-            if (elem.Type == DataType.Table)
-            {
-                DynValue idField = !elem.Table.Get("id").IsNil() ? elem.Table.Get("id") : elem.Table.Get("catId");
-                ulong parsed = ParseLuaU64(idField, 0);
-                if (parsed > 0) list.Add(parsed);
-            }
-            else
-            {
-                ulong parsed = ParseLuaU64(elem, 0);
-                if (parsed > 0) list.Add(parsed);
-            }
-        }
-        return list.ToArray();
+        var row = new Table(lua);
+        row["ptr"] = $"0x{p.Ptr:X}";
+        row["name"] = p.Name;
+        row["typeName"] = p.TypeName;
+        row["stacks"] = p.Stacks;
+        row["priority"] = p.Priority;
+        row["equipmentId"] = (double)p.EquipmentId;
+        row["isStatus"] = p.IsStatus;
+        row["isPassive"] = p.IsPassive;
+        row["pendingRemoval"] = p.PendingRemoval;
+        return row;
     }
 
     private static ulong ParseLuaU64(DynValue v, ulong fallback)
@@ -3140,23 +2925,6 @@ public static class LuaEngine
                 return hexVal;
             if (ulong.TryParse(s, out ulong decVal))
                 return decVal;
-        }
-        return fallback;
-    }
-
-    private static ulong ParseLuaHexOrU64(DynValue v, ulong fallback)
-    {
-        if (v.Type == DataType.Number)
-            return (ulong)v.Number;
-        if (v.Type == DataType.String)
-        {
-            string s = v.String.Trim();
-            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                s = s.Substring(2);
-            if (ulong.TryParse(s, System.Globalization.NumberStyles.HexNumber, null, out ulong hv))
-                return hv;
-            if (ulong.TryParse(s, out ulong dv))
-                return dv;
         }
         return fallback;
     }
@@ -3349,54 +3117,6 @@ public static class LuaEngine
         }
     }
 
-    public static void DispatchNetEvent(VsTransport.NetEvent ev)
-    {
-        string evName = ev.Kind switch
-        {
-            "connected"    => "net.connected",
-            "disconnected" => "net.disconnected",
-            _              => "net.message",
-        };
-        if (!EventBus.HasSubscribers(evName, postfix: false) &&
-            !EventBus.HasSubscribers(evName, postfix: true))
-            return;
-
-        lock (_luaLock)
-        {
-            if (_lua == null) return;
-            var ctx = new Table(_lua);
-            ctx["kind"] = ev.Kind;
-            ctx["type"] = ev.MsgType;
-            ctx["payload"] = ev.Payload;
-            ctx["isBinary"] = ev.IsBinary;
-            if (ev.RawPayload.Length > 0 && ev.IsBinary)
-                ctx["rawHex"] = Convert.ToHexString(ev.RawPayload);
-            ctx["remote"] = ev.Remote;
-            EventBus.EmitCustom(evName, ctx);
-        }
-    }
-
-    public static void DispatchP2pPacket(SteamP2pTransport.P2pPacket pkt)
-    {
-        const string evName = "net.p2p";
-        if (!EventBus.HasSubscribers(evName, postfix: false) &&
-            !EventBus.HasSubscribers(evName, postfix: true))
-            return;
-
-        lock (_luaLock)
-        {
-            if (_lua == null) return;
-            var ctx = new Table(_lua);
-            ctx["senderSteamId"] = $"0x{pkt.SenderSteamId:X16}";
-            ctx["remote"] = pkt.SenderEndpoint;
-            ctx["channel"] = pkt.Channel;
-            ctx["size"] = pkt.Data.Length;
-            ctx["payload"] = System.Text.Encoding.UTF8.GetString(pkt.Data);
-            ctx["rawHex"] = Convert.ToHexString(pkt.Data);
-            EventBus.EmitCustom(evName, ctx);
-        }
-    }
-
     public static bool EmitNativeEvent(string eventName, string payload)
     {
         if (!EventBus.HasSubscribers(eventName, postfix: false) &&
@@ -3437,6 +3157,90 @@ public static class LuaEngine
         }
     }
 
+    private static void NormalizeOverlaySpecArrays(object? node)
+    {
+        if (node is Dictionary<string, object?> dict)
+        {
+            string[] arrayKeys = { "widgets", "children", "items" };
+            for (int i = 0; i < arrayKeys.Length; i++)
+            {
+                string key = arrayKeys[i];
+                if (dict.TryGetValue(key, out object? val) && val is Dictionary<string, object?> emptyDict && emptyDict.Count == 0)
+                    dict[key] = new List<object?>();
+            }
+            foreach (var kv in dict)
+                NormalizeOverlaySpecArrays(kv.Value);
+        }
+        else if (node is List<object?> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+                NormalizeOverlaySpecArrays(list[i]);
+        }
+    }
+
+    /// <summary>
+    /// Parse a UTF-8 JSON payload object into a MoonSharp table owned by the active Lua VM
+    /// (returns <see cref="DynValue.Nil"/> when the VM has reloaded, or an empty table if JSON is empty/non-object).
+    /// </summary>
+    public static DynValue ParseJsonObjectForScript(Script? targetScript, string? json)
+    {
+        lock (_luaLock)
+        {
+            if (_lua == null || targetScript == null || targetScript != _lua)
+                return DynValue.Nil;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(json))
+                {
+                    object? parsed = ModStorage.ParseJsonValue(json);
+                    if (parsed != null)
+                    {
+                        DynValue dv = ModStorage.ToDynValue(_lua, parsed);
+                        if (dv.Type == DataType.Table)
+                            return dv;
+                    }
+                }
+            }
+            catch { }
+            return DynValue.NewTable(new Table(_lua));
+        }
+    }
+
+    private static bool TryParseLuaAddr(DynValue dv, out nint addr)
+    {
+        addr = 0;
+        if (dv.IsNil()) return false;
+        if (dv.Type == DataType.Number)
+        {
+            long v = (long)dv.Number;
+            if (v <= 0) return false;
+            addr = (nint)v;
+            return true;
+        }
+        if (dv.Type == DataType.String)
+        {
+            string s = dv.String.Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ulong.TryParse(s.Substring(2), System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture, out ulong hexVal) && hexVal != 0)
+                {
+                    addr = (nint)hexVal;
+                    return true;
+                }
+                return false;
+            }
+            if (ulong.TryParse(s, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out ulong decVal) && decVal != 0)
+            {
+                addr = (nint)decVal;
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void InvokeClosureSafe(Closure? cb, string ownerMod, params DynValue[] args)
     {
         if (cb == null) return;
@@ -3445,7 +3249,8 @@ public static class LuaEngine
             if (_lua == null || cb.OwnerScript != _lua) return;
             try
             {
-                cb.Call(args);
+                var co = _lua.CreateCoroutine(cb);
+                co.Coroutine.Resume(args);
             }
             catch (ScriptRuntimeException ex)
             {
@@ -3480,7 +3285,8 @@ public static class LuaEngine
             {
                 try
                 {
-                    cb.Call(dynArgs);
+                    var co = _lua.CreateCoroutine(cb);
+                    co.Coroutine.Resume(dynArgs);
                 }
                 catch (ScriptRuntimeException ex)
                 {

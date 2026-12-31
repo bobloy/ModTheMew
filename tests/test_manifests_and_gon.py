@@ -29,13 +29,16 @@ class TestLuaModManifestsAndDependencyGraph(unittest.TestCase):
             d for d in os.listdir(lua_mods_root)
             if os.path.isdir(os.path.join(lua_mods_root, d)) and not d.startswith((".", "_"))
         )
-        self.assertGreaterEqual(len(subdirs), 11, f"Expected >= 11 packaged Lua mods, found {subdirs}")
-        self.assertIn("custom_class_chronomancer", subdirs)
-        self.assertIn("difficulty_rework_demo", subdirs)
-        self.assertIn("prestige_gauntlet", subdirs)
-        self.assertIn("raid_events", subdirs)
-        self.assertIn("tournament_arena", subdirs)
-        self.assertIn("vs_roster_api", subdirs)
+        expected_core_mods = [
+            "combat_logger",
+            "custom_class_chronomancer",
+            "difficulty_rework_demo",
+        ]
+        self.assertEqual(
+            subdirs,
+            expected_core_mods,
+            f"Expected exact 3 framework Lua mods {expected_core_mods}, found {subdirs}",
+        )
 
         manifests: list[dict] = []
         for folder in subdirs:
@@ -49,10 +52,7 @@ class TestLuaModManifestsAndDependencyGraph(unittest.TestCase):
 
         load_order = kahn_topological_sort_mods(manifests)
         self.assertEqual(len(load_order), len(manifests))
-        # vs_roster_api must precede every mod that depends on it
-        roster_idx = load_order.index("vs_roster_api")
-        for consumer in ("hotseat_vs_rules", "prestige_gauntlet", "raid_events", "vs_turn_guard_demo", "tournament_arena"):
-            self.assertLess(roster_idx, load_order.index(consumer))
+        self.assertEqual(set(load_order), set(expected_core_mods))
 
     def test_negative_manifest_schema_failures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -214,11 +214,10 @@ class TestMewtatorDescriptionAndModinfoGon(unittest.TestCase):
         self.assertEqual(parsed.get("requires_version"), ["1.0", "1.1", "1.2"])
 
     def test_package_release_verify_zip_rejects_root_dlls_and_sample_artifacts(self) -> None:
-        self.assertIn("custom_class_chronomancer", package_release.PACKAGED_EXAMPLES)
-        self.assertIn("difficulty_rework_demo", package_release.PACKAGED_EXAMPLES)
-        self.assertIn("prestige_gauntlet", package_release.PACKAGED_EXAMPLES)
-        self.assertIn("raid_events", package_release.PACKAGED_EXAMPLES)
-        self.assertIn("tournament_arena", package_release.PACKAGED_EXAMPLES)
+        self.assertEqual(
+            sorted(package_release.PACKAGED_EXAMPLES),
+            ["combat_logger", "custom_class_chronomancer", "difficulty_rework_demo"],
+        )
 
         def write_base_zip(path: str, extra_entry: tuple[str, str]) -> None:
             with zipfile.ZipFile(path, "w") as zf:
@@ -227,17 +226,17 @@ class TestMewtatorDescriptionAndModinfoGon(unittest.TestCase):
                     json.dumps({
                         "title": "ModTheMew",
                         "author": "Bobloy",
-                        "version": "0.5.0",
+                        "version": "0.11.0",
                         "description": "Test",
                         "requirements": [],
                     }),
                 )
-                zf.writestr("ModTheMew/modinfo.gon", 'name "ModTheMew"\nauthor "Bobloy"\nversion "0.5.0"\nrequires_version 1.2\n')
+                zf.writestr("ModTheMew/modinfo.gon", 'name "ModTheMew"\nauthor "Bobloy"\nversion "0.11.0"\nrequires_version [1.0 1.1 1.2]\n')
                 zf.writestr("ModTheMew/README.txt", "ok")
                 zf.writestr("ModTheMew/mods/ModTheMewBoot.dll", "MZ")
                 zf.writestr("ModTheMew/mods/ModTheMew.dll", "MZ")
                 zf.writestr("ModTheMew/mods/e_sqlite3.dll", "MZ")
-                zf.writestr("ModTheMew/include/modthemew_api.h", "#define MTM_API_VERSION 2\n")
+                zf.writestr("ModTheMew/include/modthemew_api.h", "#define MTM_API_VERSION 3\n")
                 zf.writestr("ModTheMew/docs/lua_types/mew.lua", "---@meta\nmew = {}\n")
                 for sample_dir, req_files in package_release.SAMPLE_PROJECTS.items():
                     for rf in req_files:
@@ -262,6 +261,11 @@ class TestMewtatorDescriptionAndModinfoGon(unittest.TestCase):
             write_base_zip(bad_sample_obj, ("ModTheMew/samples/native_plugin_c/sample_plugin.obj", "COFF_OBJ"))
             with self.assertRaisesRegex(RuntimeError, "Disallowed build artifact"):
                 package_release.verify_zip(bad_sample_obj)
+
+            bad_mp_leak = os.path.join(tmp, "bad_mp_leak.zip")
+            write_base_zip(bad_mp_leak, ("ModTheMew/arenas/arenas.json", "{}"))
+            with self.assertRaisesRegex(RuntimeError, "Disallowed migrated multiplayer asset"):
+                package_release.verify_zip(bad_mp_leak)
 
 
 if __name__ == "__main__":

@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """
 verify_v12_readiness.py -- Offline Mewgenics v1.2 ("Butch Jobs", build 1.2.21655+)
-compatibility and standalone `-loaddll` readiness verifier for ModTheMew v0.11.0.
+compatibility and standalone `-loaddlls` readiness verifier for ModTheMew v0.11.0.
 
 Checks:
   1. `mod/modinfo.gon` (`requires_version [1.0 1.1 1.2]` or scalar `1.2`, `version "0.11.0"`,
      required fields) & `mod/description.json` (`0.11.0`).
-  2. `src/boot/ModTheMewBoot.dll` PE32+ exports (`MjInit` + all 55 `.def` exports) and
+  2. `src/boot/ModTheMewBoot.dll` PE32+ exports (`MjInit` + all 79 `.def` exports) and
      imports (`pefile` verification of ZERO hard or delay-load `version.dll` import dependency,
-     plus self-relative `GetModuleHandleExA` boot-dir resolution for `-loaddll`).
+     allowing system OpenGL/Win32 DLLs including `OPENGL32.dll`, plus self-relative
+     `GetModuleHandleExA` boot-dir resolution for `-loaddlls`).
   3. Stripped-binary (`--no-pdb`) relocation & prologue RIP-safety readiness via
-     `tools/verify_binary.py` (`81/81` `GameResolver` anchors + multi-version AOBs) and
+     `tools/verify_binary.py` (`143/143` `GameResolver` anchors + multi-version AOBs) and
      `tools/ghidra_relocate.py --no-pdb` (`54/54` core combat/campaign/VS targets without `Mewgenics.pdb`).
   4. `v1.2 Butch Jobs` cross-check: multi-version wildcarded fallback AOBs in `src/GameResolver.cs`,
      optional direct scan of a `v1.2` beta `Mewgenics.exe` (`--beta-exe` / `MEWGENICS_BETA_EXE`),
-     and ecosystem readiness audit (`-loaddll`, `-savefilename`, `"file.swf|ID"` SWF appendation).
+     and ecosystem readiness audit (`-loaddlls`, `-savefilename`, `"file.swf|ID"` SWF appendation).
 
 Usage:
     python tools/verify_v12_readiness.py [--json] [--beta-exe path/to/Mewgenics-v1.2.exe]
@@ -35,7 +36,16 @@ import pefile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXPECTED_RELEASE_VERSION = "0.11.0"
-EXPECTED_BOOT_EXPORT_COUNT = 55
+EXPECTED_BOOT_EXPORT_COUNT = 79
+ALLOWED_BOOT_SYSTEM_IMPORTS = frozenset({
+    "kernel32.dll",
+    "user32.dll",
+    "opengl32.dll",
+    "shell32.dll",
+    "imm32.dll",
+    "gdi32.dll",
+    "advapi32.dll",
+})
 GAME_VERSION_TOKEN_RE = re.compile(r"^[0-9]+\.[0-9]+(?:\.[0-9]+)?$")
 
 MODINFO_GON = os.path.join(REPO_ROOT, "mod", "modinfo.gon")
@@ -189,6 +199,7 @@ def check_boot_dll_pe() -> dict[str, Any]:
 
     all_imp_lower = {d.lower() for d in (imports + delay_imports)}
     has_version_dll_import = "version.dll" in all_imp_lower
+    unexpected_imports = sorted(all_imp_lower - ALLOWED_BOOT_SYSTEM_IMPORTS)
 
     expected_set = set(expected_exports)
     actual_set = set(actual_exports)
@@ -218,6 +229,7 @@ def check_boot_dll_pe() -> dict[str, Any]:
         and not missing_exports
         and has_mj_init
         and not has_version_dll_import
+        and not unexpected_imports
         and self_rel_dir_ok
     )
 
@@ -232,6 +244,7 @@ def check_boot_dll_pe() -> dict[str, Any]:
         "missing_exports": missing_exports,
         "imports": imports,
         "delay_imports": delay_imports,
+        "unexpected_imports": unexpected_imports,
         "hard_version_dll_dependency": has_version_dll_import,
         "self_relative_boot_dir": self_rel_dir_ok,
         "detail": (
@@ -267,9 +280,22 @@ def parse_resolver_catalog_stats() -> dict[str, Any]:
 
     has_swf_loader = "ApplicationLoadSwf" in [k for k, _ in sig_entries]
     has_file_combine = "FileManagerGetCombineFiles" in [k for k, _ in sig_entries]
+    has_rtti_api = (
+        "ResolveComponentTypeId(" in src
+        and "bool IsV12OrNewer" in src
+        and "TypeIdMewDirector" in src
+        and "TypeIdHouse" in src
+    )
 
     total = len(anchors) + len(sig_entries)
-    ok = len(anchors) >= 6 and len(sig_entries) >= 75 and len(multi_ver_keys) >= 4 and has_swf_loader and has_file_combine
+    ok = (
+        len(anchors) >= 23
+        and len(sig_entries) >= 120
+        and len(multi_ver_keys) >= 10
+        and has_swf_loader
+        and has_file_combine
+        and has_rtti_api
+    )
 
     return {
         "ok": ok,
@@ -280,9 +306,10 @@ def parse_resolver_catalog_stats() -> dict[str, Any]:
         "wildcard_masked_keys_count": len(wildcard_keys),
         "has_ApplicationLoadSwf": has_swf_loader,
         "has_FileManagerGetCombineFiles": has_file_combine,
+        "has_rtti_typeid_api": has_rtti_api,
         "detail": (
             f"{total} targets ({len(anchors)} anchors + {len(sig_entries)} AOBs; "
-            f"{len(multi_ver_keys)} multi-ver fallback arrays, {len(wildcard_keys)} wildcard-masked)"
+            f"{len(multi_ver_keys)} multi-ver fallback arrays, {len(wildcard_keys)} wildcard-masked, RTTI={has_rtti_api})"
         ),
     }
 
@@ -300,8 +327,15 @@ def run_stripped_binary_checks(beta_exe: str | None) -> dict[str, Any]:
     vb_data: dict[str, Any] = {}
     if vb_proc.returncode == 0 and vb_proc.stdout.strip():
         vb_data = json.loads(vb_proc.stdout)
-        vb_ok = vb_data.get("passed") == vb_data.get("total") and int(vb_data.get("total", 0)) >= 81
-        vb_summary = f"{vb_data.get('passed')}/{vb_data.get('total')} on {vb_data.get('build')}"
+        rtti_ids = vb_data.get("rtti_type_ids") or {}
+        rtti_ok = (not rtti_ids) or all(v is not None for v in rtti_ids.values())
+        vb_ok = (
+            vb_data.get("passed") == vb_data.get("total")
+            and int(vb_data.get("total", 0)) >= 143
+            and rtti_ok
+        )
+        rtti_tag = f", RTTI={sum(1 for v in rtti_ids.values() if v is not None)}/{len(rtti_ids)}" if rtti_ids else ""
+        vb_summary = f"{vb_data.get('passed')}/{vb_data.get('total')}{rtti_tag} on {vb_data.get('build')}"
     else:
         vb_summary = f"verify_binary.py failed (rc={vb_proc.returncode}): {vb_proc.stderr.strip()}"
 
@@ -334,11 +368,26 @@ def run_stripped_binary_checks(beta_exe: str | None) -> dict[str, Any]:
         gr_summary = f"ghidra_relocate.py --no-pdb failed (rc={gr_proc.returncode}): {gr_proc.stderr.strip()}"
 
     # 3. Optional v1.2 beta binary scan if supplied via --beta-exe or MEWGENICS_BETA_EXE
-    beta_result: dict[str, Any] = {
-        "present": False,
-        "ok": True,
-        "detail": "No local v1.2 Butch Jobs beta binary present on this machine (Steam public v1.1.21239 installed); verified via multi-ver AOB catalog + ecosystem contract.",
-    }
+    installed_is_v12 = "v1.2" in str(vb_data.get("build", "")).lower()
+    if installed_is_v12:
+        beta_result: dict[str, Any] = {
+            "present": True,
+            "ok": vb_ok and gr_ok,
+            "path": vb_data.get("binary", ""),
+            "passed": int(vb_data.get("passed", 0)),
+            "total": int(vb_data.get("total", 0)),
+            "sha256": vb_data.get("sha256", ""),
+            "detail": (
+                f"{vb_data.get('passed')}/{vb_data.get('total')} + {gr_summary.split(' ', 1)[0]} (--no-pdb) "
+                f"on installed {vb_data.get('build')}"
+            ),
+        }
+    else:
+        beta_result = {
+            "present": False,
+            "ok": True,
+            "detail": "No local v1.2 Butch Jobs beta binary present on this machine (Steam public v1.1.21239 installed); verified via multi-ver AOB catalog + ecosystem contract.",
+        }
     cand_beta = beta_exe or os.environ.get("MEWGENICS_BETA_EXE", "").strip()
     if cand_beta:
         if not os.path.isfile(cand_beta):
@@ -357,14 +406,35 @@ def run_stripped_binary_checks(beta_exe: str | None) -> dict[str, Any]:
             b_data = json.loads(b_proc.stdout) if b_proc.stdout.strip().startswith("{") else {}
             b_passed = int(b_data.get("passed", 0))
             b_total = int(b_data.get("total", 0))
+            b_rtti = b_data.get("rtti_type_ids") or {}
+            b_rtti_ok = (not b_rtti) or all(v is not None for v in b_rtti.values())
+
+            bg_proc = subprocess.run(
+                [sys.executable, GHIDRA_RELOCATE_PY, cand_beta, "--no-pdb", "--json"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+            )
+            bg_data = json.loads(bg_proc.stdout) if bg_proc.stdout.strip().startswith("{") else {}
+            bg_passed = int(bg_data.get("passed", 0))
+            bg_total = int(bg_data.get("total", 0))
+            bg_ok = bg_proc.returncode == 0 and bg_passed == bg_total and bg_total >= 54
+
             beta_result = {
                 "present": True,
-                "ok": b_proc.returncode == 0 and b_passed == b_total and b_total > 0,
+                "ok": b_proc.returncode == 0 and b_passed == b_total and b_total >= 143 and b_rtti_ok and bg_ok,
                 "path": cand_beta,
                 "passed": b_passed,
                 "total": b_total,
+                "ghidra_relocate_passed": bg_passed,
+                "ghidra_relocate_total": bg_total,
+                "rtti_type_ids": b_rtti,
                 "sha256": b_data.get("sha256", ""),
-                "detail": f"{b_passed}/{b_total} resolved on {os.path.basename(cand_beta)}",
+                "detail": (
+                    f"{b_passed}/{b_total} targets + {bg_passed}/{bg_total} (--no-pdb) "
+                    f"+ RTTI={sum(1 for v in b_rtti.values() if v is not None)}/{len(b_rtti)} "
+                    f"on {os.path.basename(cand_beta)}"
+                ),
             }
 
     eco_present = os.path.isfile(ECOSYSTEM_DOC)
@@ -443,7 +513,7 @@ def main() -> int:
     print(f"=== ModTheMew v{EXPECTED_RELEASE_VERSION} -> Mewgenics v1.2 Readiness Checklist ({today}) ===")
     rows = [
         ("1. v1.2 modinfo.gon & description.json", manifests["ok"], manifests["detail"]),
-        ("2. ModTheMewBoot.dll standalone -loaddll PE", boot_pe["ok"], boot_pe["detail"]),
+        ("2. ModTheMewBoot.dll standalone -loaddlls PE", boot_pe["ok"], boot_pe["detail"]),
         ("3. Self-relative boot dir (zero root DLLs)", boot_pe.get("self_relative_boot_dir", False), "GetModuleHandleExA(FROM_ADDRESS) + dynamic version.dll probe"),
         ("4. GameResolver multi-ver & anchor catalog", catalog["ok"], catalog["detail"]),
         ("5. Stripped-binary verify_binary.py (no PDB)", binary_checks["verify_binary_no_pdb"]["ok"], binary_checks["verify_binary_no_pdb"]["detail"]),

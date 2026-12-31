@@ -91,8 +91,8 @@ public static class ModRegistry
     /// <summary>Schedule `ModRegistry.ReloadAll()` safely on the game main thread (or run immediately when idle).</summary>
     public static void ScheduleReloadOnMainThread()
     {
-        if (VsHooks.HasMainThreadTick)
-            VsHooks.EnqueueMainThread(ReloadAll);
+        if (CoreThread.HasMainThreadTick)
+            CoreThread.EnqueueMainThread(ReloadAll);
         else
             ReloadAll();
     }
